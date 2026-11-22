@@ -1,0 +1,164 @@
+# ExitMap
+
+A small, zero-telemetry Android app for GrapheneOS (and any Android 12+ device) that watches your **internet exit point**: the public IP and country the rest of the internet sees. Whenever it changes (a VPN connects, disconnects, or switches servers, or you roam between Wi-Fi and cellular), ExitMap:
+
+1. looks up the new exit IP and its geolocation,
+2. renders a dark map **wallpaper** centred on that location, with a pin and an optional status stamp,
+3. applies it to your lock screen, home screen, or both, and
+4. alerts you with a heads-up notification if the exit **country** changed (or any IP change, if you choose).
+
+You can tell at a glance, on the lock screen, where your traffic leaves the network.
+
+## Features
+
+- **Detects changes immediately.** A `ConnectivityManager.NetworkCallback` watches every network, VPN tunnels included (`NET_CAPABILITY_NOT_VPN` is removed from the request). Events are debounced by 2.5 s so routes and WireGuard handshakes settle before the lookup.
+- **Fallback checks.** The app checks immediately when monitoring starts, every 30 minutes for silent upstream NAT/carrier changes, and when the screen turns on if the last successful check is more than 5 minutes old. A lookup that fails mid-switch (DNS or tunnel not up yet) is retried after 5 s, 30 s, and 2 min.
+- **No false alarms from provider fallback.** ipinfo.io and ipapi.co sometimes place the same VPN IP in different countries. If the IP is unchanged and only the answering provider changed, ExitMap keeps the earlier location instead of raising an alert.
+- **Map wallpaper.** CARTO "Dark Matter" tiles in a 3×5 grid, stitched at your panel's real resolution with the exit coordinate centred exactly. The pin has a translucent halo, a white ring, and a `#00E676` core.
+- **HUD stamp (optional).** A translucent pill below the lock-screen clock: `🇬🇧 LONDON, GB • 185.x.x.x • ISP` plus the time the wallpaper was last updated.
+- **Works offline.** If tiles can't be fetched, the wallpaper falls back to a dark slate grid. If the IP lookup fails, the status says *Lookup failed / Offline* and the last good wallpaper stays.
+- **Two notification channels.** `Exit status` (silent, ongoing): `Exit: London, GB • 185.x.x.x`, with *Check now* / *Stop* actions. `Exit changes` (high importance, sound and vibration): `Exit Node Changed: London, GB`.
+- **Settings.** Zoom 4–11, alert on country change or any IP change, wallpaper target (both / lock / home), HUD on/off, start on boot.
+
+## Privacy
+
+| | |
+|---|---|
+| Analytics / crash reporting | **None.** No Firebase, no Google Play Services, no third-party SDKs. |
+| Dependencies | Kotlin stdlib, `androidx.core:core-ktx`, `androidx.appcompat:appcompat`, `com.google.android.material:material`. HTTP is plain `HttpURLConnection` and JSON is `org.json`. |
+| Backups | Disabled (`allowBackup=false` and data-extraction rules exclude everything). The wallpaper is also set with the system wallpaper backup turned off, because it shows your IP. |
+| Cleartext traffic | Disabled. All requests are HTTPS. |
+| Storage | Settings, the last exit, and the rendered PNG stay in app-private storage. Map tiles are cached in the app cache dir for up to 30 days. |
+
+**Servers ExitMap contacts**, all with `User-Agent: ExitMap-Android/1.0` and no identifiers, cookies, or API keys:
+
+| Host | When | What it learns |
+|---|---|---|
+| `ipinfo.io` | every check | your exit IP (that's the point) |
+| `ipapi.co` | only if ipinfo.io fails or rate-limits | your exit IP |
+| `a.basemaps.cartocdn.com` | when a new wallpaper is rendered and the tiles aren't cached | your exit IP plus which map tiles were requested, i.e. the area around the exit IP's geolocation |
+
+These requests go through whatever route your device is using, so with a VPN up they go through the tunnel. That is how ExitMap sees the VPN's exit.
+
+## Permissions
+
+| Permission | Why |
+|---|---|
+| `INTERNET` | IP lookup and map tiles. On GrapheneOS this is the per-app **Network** toggle, which must stay on. |
+| `ACCESS_NETWORK_STATE` | Receive network / VPN change callbacks. |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE` | The long-running monitor. It uses `specialUse` because Android 15+ caps `dataSync` services at 6 hours per 24 hours. |
+| `POST_NOTIFICATIONS` | Status and exit-change alerts (asked at runtime on Android 13+). |
+| `RECEIVE_BOOT_COMPLETED` | Resume monitoring after reboot (if *Start on boot* is on) and after app updates. |
+| `SET_WALLPAPER` | Apply the rendered map. |
+| `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Lets the in-app banner open the system "allow background usage" prompt. |
+
+## Installing on GrapheneOS
+
+### Option A: Obtainium (automatic updates)
+
+1. Release builds must be **signed** for Android to install them. See [Release signing](#release-signing-for-obtainium) below. An unsigned APK can't be installed.
+2. In Obtainium: *Add App* → paste this repo's GitHub URL. The repo is private, so add a GitHub personal access token with `repo` read access under Obtainium *Settings → Source-specific → GitHub*.
+3. Set the APK filter regex to `app-release\.apk` so Obtainium ignores the debug build.
+4. Push a tag such as `v1.0.0`. CI builds the APKs and attaches them to a GitHub Release, and Obtainium picks it up.
+
+### Option B: adb
+
+```bash
+./gradlew assembleDebug
+adb install app/build/outputs/apk/debug/app-debug.apk
+```
+
+The debug build installs as `com.exitmap.app.debug`, alongside a release build.
+
+### First-run setup
+
+1. Open ExitMap and tap **Allow** on the notifications banner.
+2. Tap **Exempt** on the battery banner and choose *Allow*. You can also go to *Settings → Apps → ExitMap → App battery usage → **Unrestricted***. Without this, Android may delay checks in Doze or refuse to restart the monitor in the background.
+3. On GrapheneOS, check *Settings → Apps → ExitMap → Permissions → **Network*** is allowed.
+4. Turn on **Monitoring**, then tap **Check & Refresh Now** to render the first wallpaper.
+
+Material You derives system colours from the wallpaper, so your theme will pick up the map's dark palette.
+
+## How it works
+
+```
+NetworkCallback (INTERNET, NOT_VPN removed)
+  onAvailable / onLost / onLinkPropertiesChanged
+        │  debounce 2.5 s (newer events cancel the pending check)
+        ▼
+single-thread ScheduledExecutorService ◄── immediate check on start
+        │                              ◄── every 30 min
+        │                              ◄── screen-on if stale > 5 min
+        │                              ◄── "Check & Refresh Now" / notification action
+        ▼
+IpLookupClient  ipinfo.io ──(fail / 429 / bad body)──► ipapi.co
+        │  both failed → retry in 5 s / 30 s / 2 min (unless a newer event already queued a check)
+        ▼
+ChangeDetector  same IP but different provider? keep previous geo
+                country changed? ip changed? moved > ~1 km?
+        ├─► Notifier: heads-up alert (country, or any IP in "Any IP" mode)
+        └─► TileMapRenderer → current_exit_map.png → WallpaperApplier
+```
+
+The wallpaper is re-rendered only when the exit IP or location actually changes, when you change a visual setting, or when the previous render was missing tiles. In that last case it is re-applied only if more tiles came through. Re-applying a wallpaper also re-runs the system's Material You colour extraction, so ExitMap avoids doing it needlessly.
+
+### Source layout
+
+```
+app/src/main/java/com/exitmap/app/
+├── model/ExitInfo.kt          exit observation + flag emoji / country helpers
+├── data/Prefs.kt              SharedPreferences wrapper (settings + last state)
+├── network/IpLookupClient.kt  HttpURLConnection client, ipinfo → ipapi fallback, JSON parsers
+├── map/WebMercator.kt         slippy-map math + 3×5 tile grid planner (pure Kotlin, unit-tested)
+├── map/TileSource.kt          CARTO tile download + disk cache
+├── map/TileMapRenderer.kt     Canvas compositing: tiles, pin, HUD, attribution
+├── wallpaper/WallpaperApplier.kt
+├── core/ChangeDetector.kt     pure "should we alert / re-render" logic
+├── core/ExitChecker.kt        process-wide engine on one executor
+├── core/Notifier.kt           channels + notifications
+├── service/ExitMonitorService.kt
+├── receiver/BootReceiver.kt
+└── ui/MainActivity.kt
+```
+
+## Building
+
+Requirements: JDK 17 and an Android SDK with `platforms;android-36` and `build-tools;37.0.0`. Gradle 9.6.1 comes via the wrapper.
+
+```bash
+./gradlew testDebugUnitTest      # JVM unit tests (Mercator math, JSON parsing, fallback, change detection)
+./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleRelease        # app/build/outputs/apk/release/app-release-unsigned.apk (or app-release.apk if signed)
+```
+
+### Release signing (for Obtainium)
+
+CI signs the release APK when these repository secrets are set. Without them it builds `app-release-unsigned.apk`.
+
+```bash
+keytool -genkeypair -v -keystore exitmap-release.jks -alias exitmap \
+  -keyalg RSA -keysize 4096 -validity 10000
+base64 -i exitmap-release.jks | pbcopy   # macOS; on Linux: base64 -w0 exitmap-release.jks
+```
+
+| Secret | Value |
+|---|---|
+| `EXITMAP_KEYSTORE_BASE64` | base64 of the `.jks` file |
+| `EXITMAP_KEYSTORE_PASSWORD` | keystore password |
+| `EXITMAP_KEY_ALIAS` | `exitmap` (or your alias) |
+| `EXITMAP_KEY_PASSWORD` | key password |
+
+For local signed builds, create a git-ignored `keystore.properties` in the repo root with `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`.
+
+Keep the keystore safe. Android only accepts updates signed with the same key. Debug APKs built on CI use a fresh debug key on every run, so they can't update each other.
+
+## Limitations
+
+- **Some VPN server switches are invisible to Android.** If a VPN client changes servers inside the same tunnel interface without changing addresses or routes, no network event fires. The 30-minute check, the screen-on check, or *Check & Refresh Now* will catch it.
+- **Deep sleep pauses the 30-minute timer.** The timer counts only while the CPU is awake, which is why the screen-on check exists.
+- **Geolocation is only as good as the IP database.** VPN exit IPs are sometimes placed in the wrong city, or even the wrong country.
+- **The previous wallpaper isn't restored.** Switching the target from *Both* to *Lock only* leaves the last map on the home screen until you change it.
+
+## Credits
+
+Map tiles © [CARTO](https://carto.com/attributions), map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The attribution is drawn on the wallpaper. IP geolocation by [ipinfo.io](https://ipinfo.io) and [ipapi.co](https://ipapi.co).

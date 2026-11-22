@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ExitMap</string>
+    <string name="app_tagline">Your internet exit, on your wallpaper</string>
+
+    <!-- Notification channels -->
+    <string name="channel_status_name">Exit status</string>
+    <string name="channel_status_desc">Silent, ongoing notification with the current exit IP and location.</string>
+    <string name="channel_alert_name">Exit changes</string>
+    <string name="channel_alert_desc">Heads-up alert when your exit country (or IP) changes.</string>
+
+    <!-- Status notification -->
+    <string name="status_exit">Exit: %1$s • %2$s</string>
+    <string name="status_failed">Lookup failed / Offline</string>
+    <string name="status_last_known">Last known: %1$s • %2$s</string>
+    <string name="status_no_exit_yet">No exit observed yet</string>
+    <string name="status_checking">Exit: checking…</string>
+    <string name="status_monitoring">Watching network and VPN changes</string>
+    <string name="status_checked_at">checked %1$s</string>
+    <string name="action_check_now">Check now</string>
+    <string name="action_stop">Stop</string>
+
+    <!-- Alert notification -->
+    <string name="alert_title">Exit Node Changed: %1$s</string>
+    <string name="alert_body">%1$s • %2$s\nWas %3$s • %4$s</string>
+
+    <!-- Wallpaper -->
+    <string name="hud_updated">Updated %1$s</string>
+    <string name="map_attribution">© OpenStreetMap contributors © CARTO</string>
+
+    <!-- Main screen -->
+    <string name="label_exit_ip">Exit IP</string>
+    <string name="label_isp">ISP / ASN</string>
+    <string name="label_last_check">Last check</string>
+    <string name="value_unknown">—</string>
+    <string name="value_never">Never</string>
+    <string name="value_no_exit">No exit yet — tap Check &amp; Refresh Now</string>
+    <string name="last_check_ok">%1$s · OK</string>
+    <string name="last_check_failed">%1$s · lookup failed</string>
+    <string name="preview_title">Wallpaper preview</string>
+    <string name="preview_empty">No wallpaper rendered yet</string>
+    <string name="preview_desc">Preview of the current map wallpaper</string>
+
+    <string name="monitoring_title">Monitoring</string>
+    <string name="monitoring_on">Watching network and VPN changes</string>
+    <string name="monitoring_off">Stopped</string>
+    <string name="refresh_now">Check &amp; Refresh Now</string>
+    <string name="refresh_running">Checking…</string>
+    <string name="refresh_done">Exit: %1$s</string>
+    <string name="refresh_done_no_wallpaper">Exit: %1$s (wallpaper not applied)</string>
+    <string name="refresh_failed">Lookup failed: %1$s</string>
+    <string name="monitor_start_failed">Android refused to start the monitor. Open the app and try again.</string>
+
+    <string name="settings_title">Settings</string>
+    <string name="zoom_label">Map zoom: %1$d</string>
+    <string name="zoom_hint">4 = continent · 11 = city</string>
+    <string name="alert_label">Alert on</string>
+    <string name="alert_country">Country change</string>
+    <string name="alert_any_ip">Any IP change</string>
+    <string name="target_label">Wallpaper target</string>
+    <string name="target_both">Both</string>
+    <string name="target_lock">Lock only</string>
+    <string name="target_home">Home only</string>
+    <string name="hud_label">HUD text stamp</string>
+    <string name="hud_desc">Flag, city, IP, ISP and update time on the wallpaper</string>
+    <string name="boot_label">Start on boot</string>
+    <string name="boot_desc">Resume monitoring after the device restarts</string>
+
+    <string name="perm_notifications_title">Notifications are off</string>
+    <string name="perm_notifications_body">Exit-change alerts and the status notification need notification permission.</string>
+    <string name="perm_notifications_action">Allow</string>
+    <string name="perm_battery_title">Battery optimization is on</string>
+    <string name="perm_battery_body">Android may delay checks or stop the monitor. Exempt ExitMap for reliable detection.</string>
+    <string name="perm_battery_action">Exempt</string>
+
+    <string name="privacy_footer">No analytics, no Google services. Exit lookups: ipinfo.io (fallback ipapi.co). Map tiles: CARTO, © OpenStreetMap contributors. Everything stays on this device.</string>
+</resources>
