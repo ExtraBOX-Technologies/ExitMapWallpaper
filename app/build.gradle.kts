@@ -30,7 +30,8 @@ android {
 
     defaultConfig {
         applicationId = "com.exitmap.app"
-        minSdk = 31
+        // Shipped builds target Android 12+. For testing on an older phone: ./gradlew -Pexitmap.minSdk=29 assembleDebug
+        minSdk = providers.gradleProperty("exitmap.minSdk").orNull?.toInt() ?: 31
         targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"

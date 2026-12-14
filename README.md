@@ -131,6 +131,12 @@ Requirements: JDK 17 and an Android SDK with `platforms;android-36` and `build-t
 ./gradlew assembleRelease        # app/build/outputs/apk/release/app-release-unsigned.apk (or app-release.apk if signed)
 ```
 
+To try a build on an older phone (shipped builds need Android 12+), lower minSdk for that build only. Android 10 (API 29) has been checked on a Samsung Galaxy A6+:
+
+```bash
+./gradlew -Pexitmap.minSdk=29 assembleDebug
+```
+
 ### Release signing (for Obtainium)
 
 CI signs the release APK when these repository secrets are set. Without them it builds `app-release-unsigned.apk`.
