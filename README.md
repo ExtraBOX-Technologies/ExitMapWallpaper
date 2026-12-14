@@ -12,7 +12,8 @@ You can tell at a glance, on the lock screen, where your traffic leaves the netw
 ## Features
 
 - **Detects changes immediately.** A `ConnectivityManager.NetworkCallback` watches every network, VPN tunnels included (`NET_CAPABILITY_NOT_VPN` is removed from the request). Events are debounced by 2.5 s so routes and WireGuard handshakes settle before the lookup.
-- **Fallback checks.** The app checks immediately when monitoring starts, every 30 minutes for silent upstream NAT/carrier changes, and when the screen turns on if the last successful check is more than 5 minutes old. A lookup that fails mid-switch (DNS or tunnel not up yet) is retried after 5 s, 30 s, and 2 min.
+- **Fallback checks.** The app checks immediately when monitoring starts, at least every 30 minutes while the phone is awake (for exit changes Android can't see), and when the screen turns on if a check is due. A lookup that fails mid-switch (DNS or tunnel not up yet) is retried after 5 s, 30 s, and 2 min.
+- **No pointless lookups.** Network events fire for more than exit changes: a background cellular network rotating its IPv6 address, DNS changes, a phone unlock. Before each automatic lookup the app compares the network state that can change your exit (the network in use, its interface and addresses, which networks exist) with the state at the last lookup, and skips the request if nothing moved.
 - **No false alarms from provider fallback.** ipinfo.io and ipapi.co sometimes place the same VPN IP in different countries. If the IP is unchanged and only the answering provider changed, ExitMap keeps the earlier location instead of raising an alert.
 - **Map wallpaper.** Standard OpenStreetMap tiles in a 3×5 grid, darkened on the device with a colour matrix and stitched at your panel's real resolution with the exit coordinate centred exactly. The pin has a translucent halo, a white ring, and a `#00E676` core.
 - **HUD stamp (optional).** A translucent pill below the lock-screen clock: `🇬🇧 LONDON, GB • 185.x.x.x • ISP` plus the time the wallpaper was last updated.
@@ -84,12 +85,15 @@ Material You derives system colours from the wallpaper, so your theme will pick 
 ```
 NetworkCallback (INTERNET, NOT_VPN removed)
   onAvailable / onLost / onLinkPropertiesChanged
-        │  debounce 2.5 s (newer events cancel the pending check)
+        │  debounce 2.5 s (newer events cancel the pending check, keeping its reasons)
         ▼
 single-thread ScheduledExecutorService ◄── immediate check on start
-        │                              ◄── every 30 min
-        │                              ◄── screen-on if stale > 5 min
-        │                              ◄── "Check & Refresh Now" / notification action
+        │                              ◄── timer tick every 5 min
+        │                              ◄── screen on
+        │                              ◄── "Check & Refresh Now" / notification action (never skipped)
+        ▼
+CheckPolicy  look up only if: start or retry · network state changed · last check failed
+             · screen on with an unfinished render · 30 min since the last check (timer, screen on)
         ▼
 IpLookupClient  ipinfo.io ──(fail / 429 / bad body)──► ipapi.co
         │  both failed → retry in 5 s / 30 s / 2 min (unless a newer event already queued a check)
@@ -127,6 +131,7 @@ app/src/main/java/com/exitmap/app/
 ├── map/TileMapRenderer.kt     Canvas compositing: tiles, pin, HUD, attribution
 ├── wallpaper/WallpaperApplier.kt
 ├── core/ChangeDetector.kt     pure "should we alert / re-render" logic
+├── core/CheckPolicy.kt        pure "is this check worth an IP lookup" logic + network snapshot
 ├── core/ExitChecker.kt        process-wide engine on one executor
 ├── core/Notifier.kt           channels + notifications
 ├── service/ExitMonitorService.kt
@@ -173,8 +178,8 @@ Keep the keystore safe. Android only accepts updates signed with the same key. D
 
 ## Limitations
 
-- **Some VPN server switches are invisible to Android.** If a VPN client changes servers inside the same tunnel interface without changing addresses or routes, no network event fires. The 30-minute check, the screen-on check, or *Check & Refresh Now* will catch it.
-- **Deep sleep pauses the 30-minute timer.** The timer counts only while the CPU is awake, which is why the screen-on check exists.
+- **Some VPN server switches are invisible to Android.** If a VPN client changes servers inside the same tunnel interface without changing addresses or routes, no network event fires. The 30-minute check or *Check & Refresh Now* will catch it.
+- **Deep sleep pauses the 30-minute timer.** The timer counts only while the CPU is awake, so a check that came due during sleep runs when the screen turns on.
 - **Geolocation is only as good as the IP database.** VPN exit IPs are sometimes placed in the wrong city, or even the wrong country.
 - **The previous wallpaper isn't restored.** Switching the target from *Both* to *Lock only* leaves the last map on the home screen until you change it.
 
