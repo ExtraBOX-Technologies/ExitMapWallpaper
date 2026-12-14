@@ -18,6 +18,7 @@ import android.view.Display
 import androidx.core.graphics.createBitmap
 import com.exitmap.app.R
 import com.exitmap.app.model.ExitInfo
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.util.Date
@@ -73,13 +74,32 @@ class TileMapRenderer(
         return RenderResult(bitmap, tilesDrawn, plan.tiles.size)
     }
 
-    /** Writes [bitmap] atomically to [outputFile] for the in-app preview. */
-    fun save(bitmap: Bitmap): File {
+    /**
+     * Downloads whatever tiles a render of [info] would be missing into the cache, without drawing.
+     * Lets the network work run while a cache-only render is being applied. Returns how many are cached.
+     */
+    fun downloadTiles(info: ExitInfo, options: Options, spec: CanvasSpec = screenSpec(context)): Int {
+        val plan = TileGridPlanner.plan(info.latitude, info.longitude, options.zoom, spec.width, spec.height)
+        val results = fetchTiles(plan, allowNetwork = true)
+        results.forEach { (_, bitmap) -> bitmap?.recycle() }
+        return results.count { (_, bitmap) -> bitmap != null }
+    }
+
+    /** Housekeeping for the tile cache; call when no render or download is running. */
+    fun trimTileCache() = tileSource.trimCache()
+
+    /** PNG-encodes [bitmap] once; the same bytes go to the wallpaper and the in-app preview. */
+    fun encode(bitmap: Bitmap): ByteArray {
+        val out = ByteArrayOutputStream(1 shl 20)
+        if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) throw IOException("PNG encode failed")
+        return out.toByteArray()
+    }
+
+    /** Writes an encoded image atomically to [outputFile] for the in-app preview. */
+    fun savePreview(png: ByteArray): File {
         val target = outputFile(context)
         val tmp = File(target.parentFile, target.name + ".tmp")
-        tmp.outputStream().use { out ->
-            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) throw IOException("PNG encode failed")
-        }
+        tmp.writeBytes(png)
         if (!tmp.renameTo(target)) {
             tmp.delete()
             throw IOException("could not move preview into place")
@@ -108,17 +128,21 @@ class TileMapRenderer(
         }
     }
 
-    private fun drawTiles(canvas: Canvas, plan: TileGridPlan, allowNetwork: Boolean): Int {
+    private fun fetchTiles(plan: TileGridPlan, allowNetwork: Boolean): List<Pair<PlacedTile, Bitmap?>> {
         val pool = Executors.newFixedThreadPool(TILE_THREADS) { r -> Thread(r, "ExitMap-Tile") }
-        val results = try {
+        try {
             val tasks = plan.tiles.map { tile ->
                 Callable { tile to tileSource.fetch(tile.zoom, tile.x, tile.y, allowNetwork) }
             }
-            pool.invokeAll(tasks, TILE_BUDGET_SECONDS, TimeUnit.SECONDS)
+            return pool.invokeAll(tasks, TILE_BUDGET_SECONDS, TimeUnit.SECONDS)
                 .mapNotNull { future -> runCatching { future.get() }.getOrNull() }
         } finally {
             pool.shutdownNow()
         }
+    }
+
+    private fun drawTiles(canvas: Canvas, plan: TileGridPlan, allowNetwork: Boolean): Int {
+        val results = fetchTiles(plan, allowNetwork)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {
             colorFilter = ColorMatrixColorFilter(DarkTileFilter.MATRIX)
         }
@@ -137,7 +161,6 @@ class TileMapRenderer(
             tileBitmap.recycle()
             drawn++
         }
-        tileSource.trimCache()
         return drawn
     }
 
@@ -278,8 +301,8 @@ class TileMapRenderer(
 
         /** Below the lock-screen clock, above the centred pin. */
         private const val HUD_VERTICAL_FRACTION = 0.32f
-        // Two connections at most: the OSM tile servers are a donated, shared resource.
-        private const val TILE_THREADS = 2
+        // Fewer than a browser opens to show the same map (6 per host); the OSM servers are a donated resource.
+        private const val TILE_THREADS = 4
         private const val TILE_BUDGET_SECONDS = 45L
         private const val SEP = "  •  "
 

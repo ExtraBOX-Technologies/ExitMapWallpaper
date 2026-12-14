@@ -1,12 +1,14 @@
 package com.exitmap.app.core
 
+import com.exitmap.app.core.CheckAction.FINISH_RENDER
+import com.exitmap.app.core.CheckAction.LOOKUP
+import com.exitmap.app.core.CheckAction.NONE
 import com.exitmap.app.core.CheckTrigger.NETWORK
 import com.exitmap.app.core.CheckTrigger.PERIODIC
 import com.exitmap.app.core.CheckTrigger.RETRY
 import com.exitmap.app.core.CheckTrigger.SCREEN_ON
 import com.exitmap.app.core.CheckTrigger.START
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,80 +16,100 @@ import org.junit.Test
 class CheckPolicyTest {
 
     private val minute = 60_000L
-    private val recent = 2 * minute
-    private val overdue = CheckPolicy.PERIODIC_MS
+    private val recent = 30_000L
+    private val screenDue = CheckPolicy.SCREEN_ON_RECHECK_MS
+    private val periodicDue = CheckPolicy.PERIODIC_MS
 
     /** Defaults describe a healthy idle state: same network, last check fine and recent, render done. */
-    private fun lookUp(
+    private fun decide(
         vararg triggers: CheckTrigger,
         networkChanged: Boolean = false,
         lastCheckFailed: Boolean = false,
         renderComplete: Boolean = true,
         sinceLastCheckMs: Long = recent,
-    ) = CheckPolicy.shouldLookUp(triggers.toSet(), networkChanged, lastCheckFailed, renderComplete, sinceLastCheckMs)
+    ) = CheckPolicy.decide(triggers.toSet(), networkChanged, lastCheckFailed, renderComplete, sinceLastCheckMs)
 
     @Test
     fun `start and retry always look up`() {
-        assertTrue(lookUp(START))
-        assertTrue(lookUp(RETRY))
+        assertEquals(LOOKUP, decide(START))
+        assertEquals(LOOKUP, decide(RETRY))
     }
 
     @Test
-    fun `network event with nothing changed is skipped`() {
-        assertFalse(lookUp(NETWORK))
+    fun `network event with nothing changed does nothing`() {
+        assertEquals(NONE, decide(NETWORK))
     }
 
     @Test
     fun `network event that changed the network looks up`() {
-        assertTrue(lookUp(NETWORK, networkChanged = true))
+        assertEquals(LOOKUP, decide(NETWORK, networkChanged = true))
     }
 
     @Test
     fun `network event after a failed check looks up even if unchanged`() {
-        assertTrue(lookUp(NETWORK, lastCheckFailed = true))
+        assertEquals(LOOKUP, decide(NETWORK, lastCheckFailed = true))
     }
 
     @Test
-    fun `network event doesn't look up just because the periodic check is due`() {
-        assertFalse(lookUp(NETWORK, sinceLastCheckMs = overdue))
+    fun `network event doesn't look up just because a timed check is due`() {
+        assertEquals(NONE, decide(NETWORK, sinceLastCheckMs = periodicDue))
     }
 
     @Test
-    fun `screen on within the periodic window is skipped`() {
-        assertFalse(lookUp(SCREEN_ON, sinceLastCheckMs = overdue - 1))
+    fun `screen on right after a check does nothing`() {
+        assertEquals(NONE, decide(SCREEN_ON, sinceLastCheckMs = screenDue - 1))
     }
 
     @Test
-    fun `screen on looks up when overdue, changed, failed, or the render is unfinished`() {
-        assertTrue(lookUp(SCREEN_ON, sinceLastCheckMs = overdue))
-        assertTrue(lookUp(SCREEN_ON, networkChanged = true))
-        assertTrue(lookUp(SCREEN_ON, lastCheckFailed = true))
-        assertTrue(lookUp(SCREEN_ON, renderComplete = false))
+    fun `screen on re-checks after a short while, since a VPN can switch servers silently`() {
+        assertEquals(LOOKUP, decide(SCREEN_ON, sinceLastCheckMs = screenDue))
+        assertTrue(screenDue <= 5 * minute)
     }
 
     @Test
-    fun `periodic only looks up once the interval has passed`() {
-        assertFalse(lookUp(PERIODIC, sinceLastCheckMs = overdue - 1))
-        assertTrue(lookUp(PERIODIC, sinceLastCheckMs = overdue))
+    fun `screen on looks up when the network changed or the last check failed`() {
+        assertEquals(LOOKUP, decide(SCREEN_ON, networkChanged = true))
+        assertEquals(LOOKUP, decide(SCREEN_ON, lastCheckFailed = true))
+    }
+
+    @Test
+    fun `screen on with an unfinished map only fetches tiles when no lookup is due`() {
+        assertEquals(FINISH_RENDER, decide(SCREEN_ON, renderComplete = false))
+        // A due lookup handles the unfinished map itself.
+        assertEquals(LOOKUP, decide(SCREEN_ON, renderComplete = false, sinceLastCheckMs = screenDue))
+    }
+
+    @Test
+    fun `an unfinished map is left alone while the screen stays off`() {
+        assertEquals(NONE, decide(NETWORK, renderComplete = false))
+        assertEquals(NONE, decide(PERIODIC, renderComplete = false))
+    }
+
+    @Test
+    fun `periodic only looks up once its interval has passed`() {
+        assertEquals(NONE, decide(PERIODIC, sinceLastCheckMs = periodicDue - 1))
+        assertEquals(LOOKUP, decide(PERIODIC, sinceLastCheckMs = periodicDue))
         // A network change is the network event's job, not the timer's.
-        assertFalse(lookUp(PERIODIC, networkChanged = true))
+        assertEquals(NONE, decide(PERIODIC, networkChanged = true))
     }
 
     @Test
     fun `a clock set backwards counts as overdue`() {
-        assertTrue(lookUp(PERIODIC, sinceLastCheckMs = -5 * minute))
+        assertEquals(LOOKUP, decide(PERIODIC, sinceLastCheckMs = -5 * minute))
+        assertEquals(LOOKUP, decide(SCREEN_ON, sinceLastCheckMs = -5 * minute))
     }
 
     @Test
-    fun `merged triggers look up if any one of them would`() {
-        assertTrue(lookUp(NETWORK, PERIODIC, sinceLastCheckMs = overdue))
-        assertTrue(lookUp(NETWORK, RETRY))
-        assertFalse(lookUp(NETWORK, PERIODIC, SCREEN_ON))
+    fun `merged triggers take the strongest action`() {
+        assertEquals(LOOKUP, decide(NETWORK, PERIODIC, sinceLastCheckMs = periodicDue))
+        assertEquals(LOOKUP, decide(NETWORK, RETRY))
+        assertEquals(FINISH_RENDER, decide(NETWORK, SCREEN_ON, renderComplete = false))
+        assertEquals(NONE, decide(NETWORK, PERIODIC, SCREEN_ON))
     }
 
     @Test
-    fun `no triggers means no lookup`() {
-        assertFalse(lookUp())
+    fun `no triggers means nothing to do`() {
+        assertEquals(NONE, decide())
     }
 
     @Test

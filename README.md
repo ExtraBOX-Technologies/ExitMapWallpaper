@@ -11,8 +11,9 @@ You can tell at a glance, on the lock screen, where your traffic leaves the netw
 
 ## Features
 
-- **Detects changes immediately.** A `ConnectivityManager.NetworkCallback` watches every network, VPN tunnels included (`NET_CAPABILITY_NOT_VPN` is removed from the request). Events are debounced by 2.5 s so routes and WireGuard handshakes settle before the lookup.
-- **Fallback checks.** The app checks immediately when monitoring starts, at least every 30 minutes while the phone is awake (for exit changes Android can't see), and when the screen turns on if a check is due. A lookup that fails mid-switch (DNS or tunnel not up yet) is retried after 5 s, 30 s, and 2 min.
+- **Detects changes immediately, even with the screen off.** A `ConnectivityManager.NetworkCallback` watches every network, VPN tunnels included (`NET_CAPABILITY_NOT_VPN` is removed from the request). Events are debounced by 2.5 s so routes and WireGuard handshakes settle before the lookup. A short wake lock keeps the phone from falling asleep between the event and the new wallpaper, so a change that happens in your pocket is already on the lock screen when you turn it on.
+- **Right the moment the screen turns on.** The new pin and info card go up before the map: with the screen off they're drawn over cached tiles (or the slate grid), and the missing tiles download as soon as the screen comes on, about 3 s on a 2018 mid-range phone. When the change is only discovered at screen-on, the card shows about 2 s after the check starts and the full map about 1.5 s later.
+- **Fallback checks.** The app checks immediately when monitoring starts, at least every 30 minutes while the phone is awake (for exit changes Android can't see), and when the screen turns on if the last check is more than 2 minutes old, because some VPN server switches are invisible to Android. Screen-on is detected from the display state, which arrives several hundred milliseconds before Android's screen-on broadcast. A lookup that fails mid-switch (DNS or tunnel not up yet) is retried after 5 s, 30 s, and 2 min.
 - **No pointless lookups.** Network events fire for more than exit changes: a background cellular network rotating its IPv6 address, DNS changes, a phone unlock. Before each automatic lookup the app compares the network state that can change your exit (the network in use, its interface and addresses, which networks exist) with the state at the last lookup, and skips the request if nothing moved.
 - **No false alarms from provider fallback.** ipinfo.io and ipapi.co sometimes place the same VPN IP in different countries. If the IP is unchanged and only the answering provider changed, ExitMap keeps the earlier location instead of raising an alert.
 - **Map wallpaper.** Standard OpenStreetMap tiles in a 3×5 grid, darkened on the device with a colour matrix and stitched at your panel's real resolution with the exit coordinate centred exactly. The pin has a translucent halo, a white ring, and a `#00E676` core.
@@ -50,6 +51,7 @@ These requests go through whatever route your device is using, so with a VPN up 
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE` | The long-running monitor. It uses `specialUse` because Android 15+ caps `dataSync` services at 6 hours per 24 hours. |
 | `POST_NOTIFICATIONS` | Status and exit-change alerts (asked at runtime on Android 13+). |
 | `RECEIVE_BOOT_COMPLETED` | Resume monitoring after reboot (if *Start on boot* is on) and after app updates. |
+| `WAKE_LOCK` | Keep the CPU awake for the few seconds between a network change and the updated wallpaper (released as soon as it's applied, 60 s at most). |
 | `SET_WALLPAPER` | Apply the rendered map. |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Lets the in-app banner open the system "allow background usage" prompt. |
 
@@ -93,7 +95,8 @@ single-thread ScheduledExecutorService ◄── immediate check on start
         │                              ◄── "Check & Refresh Now" / notification action (never skipped)
         ▼
 CheckPolicy  look up only if: start or retry · network state changed · last check failed
-             · screen on with an unfinished render · 30 min since the last check (timer, screen on)
+             · screen on, 2 min since the last check · timer, 30 min since the last check
+             otherwise, screen on with an unfinished map: just fetch its missing tiles
         ▼
 IpLookupClient  ipinfo.io ──(fail / 429 / bad body)──► ipapi.co
         │  both failed → retry in 5 s / 30 s / 2 min (unless a newer event already queued a check)
@@ -108,8 +111,8 @@ ChangeDetector  same IP but different provider? keep previous geo
 
 Tiles come from the OpenStreetMap Foundation's servers, so ExitMap follows the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/):
 
-- **Downloads only while the screen is on.** The policy forbids fetching tiles nobody is looking at. If the exit changes while the screen is off, the wallpaper is redrawn from cached tiles, or slate grid where none are cached, and the screen-on check fills in the rest.
-- **At most 15 tiles per render, over 2 connections,** with the app's own User-Agent.
+- **Downloads only while the screen is on.** The policy forbids fetching tiles nobody is looking at. If the exit changes while the screen is off, the wallpaper is redrawn from cached tiles (any age up to 30 days, since that costs the servers nothing), or slate grid where none are cached, and the screen-on check fills in the rest.
+- **At most 15 tiles per render, over 4 connections** (a browser opens up to 6), with the app's own User-Agent.
 - **HTTP caching.** Freshness comes from the server's `Cache-Control` / `Expires` headers (7 days if absent), and stale tiles are revalidated with `If-None-Match` / `If-Modified-Since`, so a repeat visit costs 304 responses, not downloads.
 - **Attribution** ("© OpenStreetMap contributors") is drawn at the bottom of the wallpaper.
 
@@ -178,7 +181,7 @@ Keep the keystore safe. Android only accepts updates signed with the same key. D
 
 ## Limitations
 
-- **Some VPN server switches are invisible to Android.** If a VPN client changes servers inside the same tunnel interface without changing addresses or routes, no network event fires. The 30-minute check or *Check & Refresh Now* will catch it.
+- **Some VPN server switches are invisible to Android.** If a VPN client changes servers inside the same tunnel interface without changing addresses or routes, no network event fires. The screen-on check (2 minutes after the last one), the 30-minute check, or *Check & Refresh Now* will catch it.
 - **Deep sleep pauses the 30-minute timer.** The timer counts only while the CPU is awake, so a check that came due during sleep runs when the screen turns on.
 - **Geolocation is only as good as the IP database.** VPN exit IPs are sometimes placed in the wrong city, or even the wrong country.
 - **The previous wallpaper isn't restored.** Switching the target from *Both* to *Lock only* leaves the last map on the home screen until you change it.

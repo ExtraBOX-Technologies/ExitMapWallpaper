@@ -5,6 +5,15 @@ import java.util.concurrent.TimeUnit
 /** Why the monitor wants to check the exit. Several can be merged into one debounced check. */
 enum class CheckTrigger { START, NETWORK, RETRY, SCREEN_ON, PERIODIC }
 
+/** What a scheduled check should actually do. */
+enum class CheckAction {
+    NONE,
+
+    /** Download the tiles a screen-off render had to skip; the exit itself needs no new lookup. */
+    FINISH_RENDER,
+    LOOKUP,
+}
+
 /**
  * The parts of the device's network state that can change the public exit IP: the network apps use
  * (a VPN, when one is up), its interface and routable addresses, and which networks exist at all,
@@ -29,23 +38,33 @@ object CheckPolicy {
     /** A lookup at least this often while the phone is awake, for exit changes Android can't see. */
     val PERIODIC_MS: Long = TimeUnit.MINUTES.toMillis(30)
 
-    fun shouldLookUp(
+    /**
+     * Turning the screen on is when you need to know the exit is right, and a VPN can switch servers
+     * without Android noticing, so the screen coming on re-checks unless a check ran this recently.
+     */
+    val SCREEN_ON_RECHECK_MS: Long = TimeUnit.MINUTES.toMillis(2)
+
+    fun decide(
         triggers: Set<CheckTrigger>,
         networkChanged: Boolean,
         lastCheckFailed: Boolean,
         renderComplete: Boolean,
         sinceLastCheckMs: Long,
-    ): Boolean {
+    ): CheckAction {
         // A clock set backwards makes the gap negative; treat that as overdue rather than "just checked".
-        val overdue = sinceLastCheckMs >= PERIODIC_MS || sinceLastCheckMs < 0
-        return triggers.any { trigger ->
+        fun waited(ms: Long) = sinceLastCheckMs >= ms || sinceLastCheckMs < 0
+        val lookUp = triggers.any { trigger ->
             when (trigger) {
                 CheckTrigger.START, CheckTrigger.RETRY -> true
                 CheckTrigger.NETWORK -> networkChanged || lastCheckFailed
-                // Also finishes a render whose tiles were skipped while the screen was off.
-                CheckTrigger.SCREEN_ON -> networkChanged || lastCheckFailed || !renderComplete || overdue
-                CheckTrigger.PERIODIC -> overdue
+                CheckTrigger.SCREEN_ON -> networkChanged || lastCheckFailed || waited(SCREEN_ON_RECHECK_MS)
+                CheckTrigger.PERIODIC -> waited(PERIODIC_MS)
             }
+        }
+        return when {
+            lookUp -> CheckAction.LOOKUP
+            CheckTrigger.SCREEN_ON in triggers && !renderComplete -> CheckAction.FINISH_RENDER
+            else -> CheckAction.NONE
         }
     }
 }

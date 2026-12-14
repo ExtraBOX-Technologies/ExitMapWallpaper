@@ -10,17 +10,13 @@ import java.util.concurrent.TimeUnit
 data class TileCacheEntry(
     /** Fresh until this time: no request at all before it. */
     val expiresAt: Long,
-    /** A stale copy may still be shown until this time (stale-while-revalidate / stale-if-error). */
-    val staleUntil: Long,
     val etag: String?,
     val lastModified: String?,
 ) {
     fun isFresh(now: Long) = now < expiresAt
-    fun isUsableStale(now: Long) = now < staleUntil
 
     fun serialize(): String = buildString {
         append("expires=").append(expiresAt).append('\n')
-        append("stale=").append(staleUntil).append('\n')
         etag?.let { append("etag=").append(it).append('\n') }
         lastModified?.let { append("modified=").append(it).append('\n') }
     }
@@ -31,8 +27,7 @@ data class TileCacheEntry(
                 .mapNotNull { line -> line.indexOf('=').takeIf { it > 0 }?.let { line.substring(0, it) to line.substring(it + 1) } }
                 .toMap()
             val expires = map["expires"]?.toLongOrNull() ?: return null
-            val stale = map["stale"]?.toLongOrNull() ?: expires
-            return TileCacheEntry(expires, stale, map["etag"], map["modified"])
+            return TileCacheEntry(expires, map["etag"], map["modified"])
         }
     }
 }
@@ -61,13 +56,8 @@ object TileCachePolicy {
             expiresHeaderMs > now -> expiresHeaderMs
             else -> now + DEFAULT_FRESHNESS_MS
         }
-        val staleSeconds = maxOf(
-            directives["stale-while-revalidate"]?.toLongOrNull() ?: 0L,
-            directives["stale-if-error"]?.toLongOrNull() ?: 0L,
-        )
         return TileCacheEntry(
             expiresAt = expiresAt,
-            staleUntil = expiresAt + TimeUnit.SECONDS.toMillis(staleSeconds.coerceAtLeast(0)),
             etag = etag?.takeIf { it.isNotBlank() },
             lastModified = lastModified?.takeIf { it.isNotBlank() },
         )

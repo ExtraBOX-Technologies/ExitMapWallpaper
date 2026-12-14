@@ -11,7 +11,7 @@ class TileCachePolicyTest {
     private val now = 1_800_000_000_000L
 
     @Test
-    fun `max-age and stale windows from a real OSM response`() {
+    fun `max-age from a real OSM response`() {
         val entry = TileCachePolicy.entryFor(
             cacheControl = "max-age=95289, stale-while-revalidate=604800, stale-if-error=604800",
             expiresHeaderMs = now + 1,
@@ -20,12 +20,9 @@ class TileCachePolicyTest {
             now = now,
         )
         assertEquals(now + 95_289_000L, entry.expiresAt)
-        assertEquals(entry.expiresAt + 604_800_000L, entry.staleUntil)
         assertEquals("\"0cdd030d859324fa398afe15ea57785c\"", entry.etag)
         assertTrue(entry.isFresh(now + 1000))
         assertFalse(entry.isFresh(entry.expiresAt))
-        assertTrue(entry.isUsableStale(entry.expiresAt + 1000))
-        assertFalse(entry.isUsableStale(entry.staleUntil))
     }
 
     @Test
@@ -38,7 +35,6 @@ class TileCachePolicyTest {
     fun `Expires is used when there is no max-age`() {
         val entry = TileCachePolicy.entryFor("public", expiresHeaderMs = now + 3_600_000L, etag = null, lastModified = null, now = now)
         assertEquals(now + 3_600_000L, entry.expiresAt)
-        assertEquals(entry.expiresAt, entry.staleUntil)
     }
 
     @Test
@@ -79,9 +75,9 @@ class TileCachePolicyTest {
 
     @Test
     fun `entries survive a serialize round trip`() {
-        val entry = TileCacheEntry(now + 5, now + 10, "W/\"a=b\"", "Mon, 14 Dec 2026 20:31:23 GMT")
+        val entry = TileCacheEntry(now + 5, "W/\"a=b\"", "Mon, 14 Dec 2026 20:31:23 GMT")
         assertEquals(entry, TileCacheEntry.parse(entry.serialize()))
-        val bare = TileCacheEntry(now + 5, now + 5, null, null)
+        val bare = TileCacheEntry(now + 5, null, null)
         assertEquals(bare, TileCacheEntry.parse(bare.serialize()))
     }
 

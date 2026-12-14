@@ -2,15 +2,18 @@ package com.exitmap.app.wallpaper
 
 import android.app.WallpaperManager
 import android.content.Context
-import android.graphics.Bitmap
 import android.util.Log
 import com.exitmap.app.data.WallpaperTarget
+import java.io.ByteArrayInputStream
 import java.io.IOException
 
 class WallpaperApplier(private val context: Context) {
 
-    /** Applies [bitmap] to the screens selected by [target]. Returns false if the system refused. */
-    fun apply(bitmap: Bitmap, target: WallpaperTarget): Boolean {
+    /**
+     * Applies an already-encoded image to the screens selected by [target]. Returns false if the system
+     * refused. Passing bytes, not a Bitmap: setBitmap would PNG-encode the whole screen a second time.
+     */
+    fun apply(png: ByteArray, target: WallpaperTarget): Boolean {
         val manager = WallpaperManager.getInstance(context)
         if (!manager.isWallpaperSupported || !manager.isSetWallpaperAllowed) {
             Log.w(TAG, "wallpaper changes are not allowed on this device/profile")
@@ -18,12 +21,12 @@ class WallpaperApplier(private val context: Context) {
         }
         return try {
             // allowBackup = false: the image shows IP, ISP and location; keep it out of system wallpaper backups.
-            manager.setBitmap(bitmap, null, false, flagsFor(target)) != 0
+            manager.setStream(ByteArrayInputStream(png), null, false, flagsFor(target)) != 0
         } catch (e: IOException) {
-            Log.w(TAG, "setBitmap failed", e)
+            Log.w(TAG, "setStream failed", e)
             false
         } catch (e: SecurityException) {
-            Log.w(TAG, "setBitmap denied", e)
+            Log.w(TAG, "setStream denied", e)
             false
         }
     }

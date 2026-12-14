@@ -13,6 +13,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Restart monitoring after reboot or app update. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Keep the CPU awake for the few seconds between a network change and the updated wallpaper,
+         so a change while the screen is off is on screen the moment it turns on. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Apply the rendered map to home / lock screen. -->
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <!-- Lets the user exempt ExitMap from Doze via the system dialog. Sideloaded app, not Play. -->

@@ -18,8 +18,9 @@ import java.util.concurrent.TimeUnit
  * - a distinct User-Agent naming the app,
  * - freshness from Cache-Control / Expires (7 days if absent), conditional revalidation via ETag /
  *   Last-Modified once stale, never `no-cache` request headers,
- * - no network at all unless the caller says someone is looking ([allowNetwork]); otherwise only cached
- *   tiles within their stale window are used.
+ * - no network at all unless the caller says someone is looking ([allowNetwork]). Then any cached copy is
+ *   used, however old: it costs the tile servers nothing, and an expired copy is revalidated the next time
+ *   the area renders with the screen on.
  *
  * Returns null for a tile it can't provide; the renderer shows its slate grid there instead.
  */
@@ -38,7 +39,7 @@ class TileSource(
         val now = clock()
 
         if (entry != null && entry.isFresh(now)) decode(image)?.let { return it }
-        if (!allowNetwork) return if (entry?.isUsableStale(now) == true) decode(image) else null
+        if (!allowNetwork) return cached(image)
 
         // Revalidate only if there's still an image to keep: decode() deletes one it can't read.
         val revalidate = entry?.takeIf { image.isFile }
@@ -58,16 +59,18 @@ class TileSource(
             }
         } catch (e: IOException) {
             Log.w(TAG, "tile $zoom/$x/$y failed: ${e.message}")
-            if (entry?.isUsableStale(now) == true) decode(image) else null
+            cached(image)
         }
     }
 
-    /** Drops expired-and-unusable tiles, caps the cache size, and removes the old CARTO cache. */
+    /** Drops tiles older than [MAX_KEEP_MS] or without metadata, caps the cache size, removes the old CARTO cache. */
     fun trimCache() {
         File(tilesRoot, "1x").deleteRecursively()
         File(tilesRoot, "2x").deleteRecursively()
         val now = clock()
-        val files = cacheDir.listFiles()?.toList().orEmpty()
+        // Anything written in the last few minutes may belong to a download still finishing (image is
+        // written before its metadata, via a .tmp file), so the cleanup rules below leave it alone.
+        val files = cacheDir.listFiles()?.filter { now - it.lastModified() > IN_FLIGHT_GRACE_MS }.orEmpty()
         // Leftovers from interrupted writes, and metadata whose image was dropped as undecodable.
         files.filter { it.name.endsWith(".tmp") }.forEach { it.delete() }
         files.filter { it.name.endsWith(".meta") && !File(it.path.removeSuffix(".meta") + ".png").exists() }
@@ -130,6 +133,8 @@ class TileSource(
     private fun readEntry(file: File): TileCacheEntry? =
         if (file.isFile) runCatching { TileCacheEntry.parse(file.readText()) }.getOrNull() else null
 
+    private fun cached(image: File): Bitmap? = if (image.isFile) decode(image) else null
+
     private fun decode(file: File): Bitmap? = BitmapFactory.decodeFile(file.path) ?: run {
         file.delete()
         null
@@ -156,6 +161,7 @@ class TileSource(
         private const val MAX_TILE_BYTES = 2 * 1024 * 1024
         private const val MAX_CACHED_TILES = 400
         private val MAX_KEEP_MS = TimeUnit.DAYS.toMillis(30)
+        private val IN_FLIGHT_GRACE_MS = TimeUnit.MINUTES.toMillis(2)
 
         fun urlFor(zoom: Int, x: Int, y: Int): String = URL_TEMPLATE
             .replace("{z}", zoom.toString())
