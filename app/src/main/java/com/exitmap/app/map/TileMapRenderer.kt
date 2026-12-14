@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.RectF
@@ -29,8 +30,8 @@ import kotlin.math.min
 import android.text.format.DateFormat as AndroidDateFormat
 
 /**
- * Renders the wallpaper: a 3×5 grid of CARTO dark tiles centred on the exit coordinate, a pin, an optional
- * HUD pill with the exit details, and the required map attribution.
+ * Renders the wallpaper: a 3×5 grid of OpenStreetMap tiles, darkened with [DarkTileFilter], centred on the
+ * exit coordinate, plus a pin, an optional HUD pill with the exit details, and the required map attribution.
  */
 class TileMapRenderer(
     private val context: Context,
@@ -46,14 +47,24 @@ class TileMapRenderer(
         val complete: Boolean get() = tilesDrawn >= tilesPlanned
     }
 
-    fun render(info: ExitInfo, options: Options, renderedAt: Long, spec: CanvasSpec = screenSpec(context)): RenderResult {
+    /**
+     * [allowNetwork] false draws only tiles already in the cache: the OSM tile policy forbids downloading
+     * tiles nobody is looking at, so callers pass false while the screen is off.
+     */
+    fun render(
+        info: ExitInfo,
+        options: Options,
+        renderedAt: Long,
+        allowNetwork: Boolean,
+        spec: CanvasSpec = screenSpec(context),
+    ): RenderResult {
         val plan = TileGridPlanner.plan(info.latitude, info.longitude, options.zoom, spec.width, spec.height)
         val bitmap = createBitmap(spec.width, spec.height)
         val canvas = Canvas(bitmap)
         val d = spec.density
 
         drawSlateGrid(canvas, plan)
-        val tilesDrawn = drawTiles(canvas, plan)
+        val tilesDrawn = drawTiles(canvas, plan, allowNetwork)
         if (tilesDrawn == 0) Log.i(TAG, "no tiles available, using slate grid background")
         drawVignette(canvas, spec)
         drawMarker(canvas, plan.focusX.toFloat(), plan.focusY.toFloat(), d)
@@ -97,20 +108,20 @@ class TileMapRenderer(
         }
     }
 
-    private fun drawTiles(canvas: Canvas, plan: TileGridPlan): Int {
-        // Upscaled 256-px tiles look soft on dense phone screens; CARTO's @2x variant is the same tile at 512 px.
-        val retina = plan.scale > RETINA_THRESHOLD
+    private fun drawTiles(canvas: Canvas, plan: TileGridPlan, allowNetwork: Boolean): Int {
         val pool = Executors.newFixedThreadPool(TILE_THREADS) { r -> Thread(r, "ExitMap-Tile") }
         val results = try {
             val tasks = plan.tiles.map { tile ->
-                Callable { tile to tileSource.fetch(tile.zoom, tile.x, tile.y, retina) }
+                Callable { tile to tileSource.fetch(tile.zoom, tile.x, tile.y, allowNetwork) }
             }
             pool.invokeAll(tasks, TILE_BUDGET_SECONDS, TimeUnit.SECONDS)
                 .mapNotNull { future -> runCatching { future.get() }.getOrNull() }
         } finally {
             pool.shutdownNow()
         }
-        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {
+            colorFilter = ColorMatrixColorFilter(DarkTileFilter.MATRIX)
+        }
         val dst = RectF()
         var drawn = 0
         for ((tile, tileBitmap) in results) {
@@ -267,8 +278,8 @@ class TileMapRenderer(
 
         /** Below the lock-screen clock, above the centred pin. */
         private const val HUD_VERTICAL_FRACTION = 0.32f
-        private const val RETINA_THRESHOLD = 1.25
-        private const val TILE_THREADS = 4
+        // Two connections at most: the OSM tile servers are a donated, shared resource.
+        private const val TILE_THREADS = 2
         private const val TILE_BUDGET_SECONDS = 45L
         private const val SEP = "  •  "
 

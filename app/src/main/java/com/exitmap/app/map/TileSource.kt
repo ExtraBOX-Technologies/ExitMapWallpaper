@@ -13,69 +13,104 @@ import java.net.URL
 import java.util.concurrent.TimeUnit
 
 /**
- * Fetches CARTO "Dark Matter" raster tiles with a small on-disk cache so repeated renders of the same
- * area don't hit the network again. Returns null on any failure; the renderer draws a slate grid instead.
+ * Standard OpenStreetMap raster tiles (light style; [DarkTileFilter] darkens them at draw time), with an
+ * on-disk HTTP cache that follows the OSMF tile usage policy:
+ * - a distinct User-Agent naming the app,
+ * - freshness from Cache-Control / Expires (7 days if absent), conditional revalidation via ETag /
+ *   Last-Modified once stale, never `no-cache` request headers,
+ * - no network at all unless the caller says someone is looking ([allowNetwork]); otherwise only cached
+ *   tiles within their stale window are used.
+ *
+ * Returns null for a tile it can't provide; the renderer shows its slate grid there instead.
  */
-class TileSource(context: Context) {
+class TileSource(
+    context: Context,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
 
-    private val cacheDir = File(context.cacheDir, "tiles")
+    private val tilesRoot = File(context.cacheDir, "tiles")
+    private val cacheDir = File(tilesRoot, "osm")
 
-    fun fetch(zoom: Int, x: Int, y: Int, retina: Boolean): Bitmap? {
-        val cacheFile = File(cacheDir, "${if (retina) "2x" else "1x"}/${zoom}_${x}_$y.png")
-        readCached(cacheFile)?.let { return it }
-        val bytes = try {
-            download(urlFor(zoom, x, y, retina))
+    fun fetch(zoom: Int, x: Int, y: Int, allowNetwork: Boolean): Bitmap? {
+        val image = File(cacheDir, "${zoom}_${x}_$y.png")
+        val metaFile = File(cacheDir, "${zoom}_${x}_$y.meta")
+        val entry = if (image.isFile) readEntry(metaFile) else null
+        val now = clock()
+
+        if (entry != null && entry.isFresh(now)) decode(image)?.let { return it }
+        if (!allowNetwork) return if (entry?.isUsableStale(now) == true) decode(image) else null
+
+        // Revalidate only if there's still an image to keep: decode() deletes one it can't read.
+        val revalidate = entry?.takeIf { image.isFile }
+        return try {
+            when (val response = download(urlFor(zoom, x, y), revalidate)) {
+                is Download.NotModified -> {
+                    writeText(metaFile, response.entry.serialize())
+                    image.setLastModified(now)
+                    decode(image)
+                }
+                is Download.Fresh -> {
+                    val bitmap = BitmapFactory.decodeByteArray(response.bytes, 0, response.bytes.size) ?: return null
+                    writeBytes(image, response.bytes)
+                    writeText(metaFile, response.entry.serialize())
+                    bitmap
+                }
+            }
         } catch (e: IOException) {
             Log.w(TAG, "tile $zoom/$x/$y failed: ${e.message}")
-            return null
+            if (entry?.isUsableStale(now) == true) decode(image) else null
         }
-        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
-        writeCache(cacheFile, bytes)
-        return bitmap
     }
 
-    /** Drops the oldest cached tiles once the cache grows past [MAX_CACHED_TILES]. */
+    /** Drops expired-and-unusable tiles, caps the cache size, and removes the old CARTO cache. */
     fun trimCache() {
-        val files = cacheDir.walkTopDown().filter { it.isFile }.toList()
-        if (files.size <= MAX_CACHED_TILES) return
-        files.sortedBy { it.lastModified() }
-            .take(files.size - MAX_CACHED_TILES)
+        File(tilesRoot, "1x").deleteRecursively()
+        File(tilesRoot, "2x").deleteRecursively()
+        val now = clock()
+        val files = cacheDir.listFiles()?.toList().orEmpty()
+        // Leftovers from interrupted writes, and metadata whose image was dropped as undecodable.
+        files.filter { it.name.endsWith(".tmp") }.forEach { it.delete() }
+        files.filter { it.name.endsWith(".meta") && !File(it.path.removeSuffix(".meta") + ".png").exists() }
             .forEach { it.delete() }
-    }
-
-    private fun readCached(file: File): Bitmap? {
-        if (!file.isFile) return null
-        if (System.currentTimeMillis() - file.lastModified() > MAX_CACHE_AGE_MS) {
-            file.delete()
-            return null
+        val images = files.filter { it.name.endsWith(".png") }
+        val (dead, live) = images.partition { image ->
+            val entry = readEntry(File(image.path.removeSuffix(".png") + ".meta"))
+            entry == null || now - image.lastModified() > MAX_KEEP_MS
         }
-        return BitmapFactory.decodeFile(file.path) ?: run {
-            file.delete()
-            null
+        val excess = live.sortedBy { it.lastModified() }.take((live.size - MAX_CACHED_TILES).coerceAtLeast(0))
+        (dead + excess).forEach { image ->
+            image.delete()
+            File(image.path.removeSuffix(".png") + ".meta").delete()
         }
     }
 
-    private fun writeCache(file: File, bytes: ByteArray) {
-        try {
-            file.parentFile?.mkdirs()
-            val tmp = File(file.path + ".tmp")
-            tmp.writeBytes(bytes)
-            if (!tmp.renameTo(file)) tmp.delete()
-        } catch (e: IOException) {
-            Log.w(TAG, "tile cache write failed: ${e.message}")
-        }
+    private sealed interface Download {
+        class Fresh(val bytes: ByteArray, val entry: TileCacheEntry) : Download
+        class NotModified(val entry: TileCacheEntry) : Download
     }
 
-    private fun download(url: String): ByteArray {
+    private fun download(url: String, cached: TileCacheEntry?): Download {
         val connection = URL(url).openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = UrlConnectionFetcher.TIMEOUT_MS
             connection.readTimeout = UrlConnectionFetcher.TIMEOUT_MS
+            connection.useCaches = false
             connection.setRequestProperty("User-Agent", UrlConnectionFetcher.USER_AGENT)
             connection.setRequestProperty("Accept", "image/png")
+            cached?.etag?.let { connection.setRequestProperty("If-None-Match", it) }
+            cached?.lastModified?.let { connection.setRequestProperty("If-Modified-Since", it) }
+
             val code = connection.responseCode
+            val entry = TileCachePolicy.entryFor(
+                cacheControl = connection.getHeaderField("Cache-Control"),
+                expiresHeaderMs = connection.expiration,
+                etag = connection.getHeaderField("ETag") ?: cached?.etag,
+                lastModified = connection.getHeaderField("Last-Modified") ?: cached?.lastModified,
+                now = clock(),
+            )
+            if (code == HttpURLConnection.HTTP_NOT_MODIFIED && cached != null) return Download.NotModified(entry)
             if (code != HttpURLConnection.HTTP_OK) throw IOException("HTTP $code")
-            return connection.inputStream.use { input ->
+            val bytes = connection.inputStream.use { input ->
                 val out = ByteArrayOutputStream()
                 val buffer = ByteArray(16 * 1024)
                 while (true) {
@@ -86,23 +121,45 @@ class TileSource(context: Context) {
                 }
                 out.toByteArray()
             }
+            return Download.Fresh(bytes, entry)
         } finally {
             connection.disconnect()
         }
     }
 
+    private fun readEntry(file: File): TileCacheEntry? =
+        if (file.isFile) runCatching { TileCacheEntry.parse(file.readText()) }.getOrNull() else null
+
+    private fun decode(file: File): Bitmap? = BitmapFactory.decodeFile(file.path) ?: run {
+        file.delete()
+        null
+    }
+
+    private fun writeBytes(file: File, bytes: ByteArray) = atomicWrite(file) { it.writeBytes(bytes) }
+
+    private fun writeText(file: File, text: String) = atomicWrite(file) { it.writeText(text) }
+
+    private fun atomicWrite(file: File, write: (File) -> Unit) {
+        try {
+            file.parentFile?.mkdirs()
+            val tmp = File(file.path + ".tmp")
+            write(tmp)
+            if (!tmp.renameTo(file)) tmp.delete()
+        } catch (e: IOException) {
+            Log.w(TAG, "tile cache write failed: ${e.message}")
+        }
+    }
+
     companion object {
         private const val TAG = "TileSource"
-        const val URL_TEMPLATE = "https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+        const val URL_TEMPLATE = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
         private const val MAX_TILE_BYTES = 2 * 1024 * 1024
         private const val MAX_CACHED_TILES = 400
-        private val MAX_CACHE_AGE_MS = TimeUnit.DAYS.toMillis(30)
+        private val MAX_KEEP_MS = TimeUnit.DAYS.toMillis(30)
 
-        /** `{r}` is CARTO's retina suffix: "@2x" serves the same tile at 512×512. */
-        fun urlFor(zoom: Int, x: Int, y: Int, retina: Boolean): String = URL_TEMPLATE
+        fun urlFor(zoom: Int, x: Int, y: Int): String = URL_TEMPLATE
             .replace("{z}", zoom.toString())
             .replace("{x}", x.toString())
             .replace("{y}", y.toString())
-            .replace("{r}", if (retina) "@2x" else "")
     }
 }

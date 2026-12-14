@@ -56,7 +56,9 @@ class ExitMonitorService : Service() {
         override fun onReceive(context: Context, intent: Intent) {
             val prefs = checker.prefs
             val lastSuccess = prefs.lastExit?.timestamp ?: 0L
-            val stale = prefs.lastCheckFailed || System.currentTimeMillis() - lastSuccess > SCREEN_ON_STALE_MS
+            // An incomplete render usually means tiles were skipped while the screen was off: finish it now.
+            val stale = prefs.lastCheckFailed || !prefs.renderComplete ||
+                System.currentTimeMillis() - lastSuccess > SCREEN_ON_STALE_MS
             if (stale) scheduleCheck("screen-on", delayMs = 0, onlyIfIdle = true)
         }
     }

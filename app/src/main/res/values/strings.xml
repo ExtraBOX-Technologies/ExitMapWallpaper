@@ -26,7 +26,7 @@
 
     <!-- Wallpaper -->
     <string name="hud_updated">Updated %1$s</string>
-    <string name="map_attribution">© OpenStreetMap contributors © CARTO</string>
+    <string name="map_attribution">© OpenStreetMap contributors</string>
 
     <!-- Main screen -->
     <string name="label_exit_ip">Exit IP</string>
@@ -73,5 +73,5 @@
     <string name="perm_battery_body">Android may delay checks or stop the monitor. Exempt ExitMap for reliable detection.</string>
     <string name="perm_battery_action">Exempt</string>
 
-    <string name="privacy_footer">No analytics, no Google services. Exit lookups: ipinfo.io (fallback ipapi.co). Map tiles: CARTO, © OpenStreetMap contributors. Everything stays on this device.</string>
+    <string name="privacy_footer">No analytics, no Google services. Exit lookups: ipinfo.io (fallback ipapi.co). Map tiles: OpenStreetMap (© OpenStreetMap contributors), downloaded only while the screen is on. Everything stays on this device.</string>
 </resources>

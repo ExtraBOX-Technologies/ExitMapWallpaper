@@ -14,9 +14,9 @@ You can tell at a glance, on the lock screen, where your traffic leaves the netw
 - **Detects changes immediately.** A `ConnectivityManager.NetworkCallback` watches every network, VPN tunnels included (`NET_CAPABILITY_NOT_VPN` is removed from the request). Events are debounced by 2.5 s so routes and WireGuard handshakes settle before the lookup.
 - **Fallback checks.** The app checks immediately when monitoring starts, every 30 minutes for silent upstream NAT/carrier changes, and when the screen turns on if the last successful check is more than 5 minutes old. A lookup that fails mid-switch (DNS or tunnel not up yet) is retried after 5 s, 30 s, and 2 min.
 - **No false alarms from provider fallback.** ipinfo.io and ipapi.co sometimes place the same VPN IP in different countries. If the IP is unchanged and only the answering provider changed, ExitMap keeps the earlier location instead of raising an alert.
-- **Map wallpaper.** CARTO "Dark Matter" tiles in a 3×5 grid, stitched at your panel's real resolution with the exit coordinate centred exactly. The pin has a translucent halo, a white ring, and a `#00E676` core.
+- **Map wallpaper.** Standard OpenStreetMap tiles in a 3×5 grid, darkened on the device with a colour matrix and stitched at your panel's real resolution with the exit coordinate centred exactly. The pin has a translucent halo, a white ring, and a `#00E676` core.
 - **HUD stamp (optional).** A translucent pill below the lock-screen clock: `🇬🇧 LONDON, GB • 185.x.x.x • ISP` plus the time the wallpaper was last updated.
-- **Works offline.** If tiles can't be fetched, the wallpaper falls back to a dark slate grid. If the IP lookup fails, the status says *Lookup failed / Offline* and the last good wallpaper stays.
+- **Works offline.** If tiles can't be fetched, the wallpaper falls back to a dark slate grid where they're missing. If the IP lookup fails, the status says *Lookup failed / Offline* and the last good wallpaper stays.
 - **Two notification channels.** `Exit status` (silent, ongoing): `Exit: London, GB • 185.x.x.x`, with *Check now* / *Stop* actions. `Exit changes` (high importance, sound and vibration): `Exit Node Changed: London, GB`.
 - **Settings.** Zoom 4–11, alert on country change or any IP change, wallpaper target (both / lock / home), HUD on/off, start on boot.
 
@@ -28,7 +28,7 @@ You can tell at a glance, on the lock screen, where your traffic leaves the netw
 | Dependencies | Kotlin stdlib, `androidx.core:core-ktx`, `androidx.appcompat:appcompat`, `com.google.android.material:material`. HTTP is plain `HttpURLConnection` and JSON is `org.json`. |
 | Backups | Disabled (`allowBackup=false` and data-extraction rules exclude everything). The wallpaper is also set with the system wallpaper backup turned off, because it shows your IP. |
 | Cleartext traffic | Disabled. All requests are HTTPS. |
-| Storage | Settings, the last exit, and the rendered PNG stay in app-private storage. Map tiles are cached in the app cache dir for up to 30 days. |
+| Storage | Settings, the last exit, and the rendered PNG stay in app-private storage. Map tiles are cached in the app cache dir as long as the tile server's cache headers allow (7 days if it sends none), kept up to 30 days for cheap revalidation. |
 
 **Servers ExitMap contacts**, all with `User-Agent: ExitMap-Android/1.0` and no identifiers, cookies, or API keys:
 
@@ -36,7 +36,7 @@ You can tell at a glance, on the lock screen, where your traffic leaves the netw
 |---|---|---|
 | `ipinfo.io` | every check | your exit IP (that's the point) |
 | `ipapi.co` | only if ipinfo.io fails or rate-limits | your exit IP |
-| `a.basemaps.cartocdn.com` | when a new wallpaper is rendered and the tiles aren't cached | your exit IP plus which map tiles were requested, i.e. the area around the exit IP's geolocation |
+| `tile.openstreetmap.org` | when a new wallpaper is rendered while the screen is on and the tiles aren't cached | your exit IP plus which map tiles were requested, i.e. the area around the exit IP's geolocation |
 
 These requests go through whatever route your device is using, so with a VPN up they go through the tunnel. That is how ExitMap sees the VPN's exit.
 
@@ -100,6 +100,17 @@ ChangeDetector  same IP but different provider? keep previous geo
         └─► TileMapRenderer → current_exit_map.png → WallpaperApplier
 ```
 
+### Map tiles
+
+Tiles come from the OpenStreetMap Foundation's servers, so ExitMap follows the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/):
+
+- **Downloads only while the screen is on.** The policy forbids fetching tiles nobody is looking at. If the exit changes while the screen is off, the wallpaper is redrawn from cached tiles, or slate grid where none are cached, and the screen-on check fills in the rest.
+- **At most 15 tiles per render, over 2 connections,** with the app's own User-Agent.
+- **HTTP caching.** Freshness comes from the server's `Cache-Control` / `Expires` headers (7 days if absent), and stale tiles are revalidated with `If-None-Match` / `If-Modified-Since`, so a repeat visit costs 304 responses, not downloads.
+- **Attribution** ("© OpenStreetMap contributors") is drawn at the bottom of the wallpaper.
+
+OSM serves 256-pixel tiles only, so on a dense screen the map is scaled up about 2× and looks slightly soft. The labels stay readable, which a higher zoom level with more tiles would not.
+
 The wallpaper is re-rendered only when the exit IP or location actually changes, when you change a visual setting, or when the previous render was missing tiles. In that last case it is re-applied only if more tiles came through. Re-applying a wallpaper also re-runs the system's Material You colour extraction, so ExitMap avoids doing it needlessly.
 
 ### Source layout
@@ -110,7 +121,9 @@ app/src/main/java/com/exitmap/app/
 ├── data/Prefs.kt              SharedPreferences wrapper (settings + last state)
 ├── network/IpLookupClient.kt  HttpURLConnection client, ipinfo → ipapi fallback, JSON parsers
 ├── map/WebMercator.kt         slippy-map math + 3×5 tile grid planner (pure Kotlin, unit-tested)
-├── map/TileSource.kt          CARTO tile download + disk cache
+├── map/TileSource.kt          OSM tile download + HTTP-header disk cache
+├── map/TileCachePolicy.kt     Cache-Control / Expires freshness rules (unit-tested)
+├── map/DarkTileFilter.kt      colour matrix that turns light OSM tiles dark (unit-tested)
 ├── map/TileMapRenderer.kt     Canvas compositing: tiles, pin, HUD, attribution
 ├── wallpaper/WallpaperApplier.kt
 ├── core/ChangeDetector.kt     pure "should we alert / re-render" logic
@@ -167,4 +180,4 @@ Keep the keystore safe. Android only accepts updates signed with the same key. D
 
 ## Credits
 
-Map tiles © [CARTO](https://carto.com/attributions), map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The attribution is drawn on the wallpaper. IP geolocation by [ipinfo.io](https://ipinfo.io) and [ipapi.co](https://ipapi.co).
+Map data and tiles © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), served by the [OpenStreetMap Foundation](https://osmfoundation.org/). The attribution is drawn on the wallpaper. IP geolocation by [ipinfo.io](https://ipinfo.io) and [ipapi.co](https://ipapi.co).

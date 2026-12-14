@@ -62,14 +62,8 @@ class TileGridPlannerTest {
     }
 
     @Test
-    fun tileUrlFollowsCartoTemplate() {
-        assertEquals(
-            "https://a.basemaps.cartocdn.com/dark_all/10/511/340.png",
-            TileSource.urlFor(10, 511, 340, retina = false),
-        )
-        assertEquals(
-            "https://a.basemaps.cartocdn.com/dark_all/6/42/35@2x.png",
-            TileSource.urlFor(6, 42, 35, retina = true),
-        )
+    fun tileUrlFollowsOsmTemplate() {
+        assertEquals("https://tile.openstreetmap.org/10/511/340.png", TileSource.urlFor(10, 511, 340))
+        assertEquals("https://tile.openstreetmap.org/6/42/35.png", TileSource.urlFor(6, 42, 35))
     }
 }

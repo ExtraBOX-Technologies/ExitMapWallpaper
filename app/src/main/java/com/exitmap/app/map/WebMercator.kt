@@ -10,7 +10,7 @@ import kotlin.math.sinh
 import kotlin.math.tan
 
 /**
- * Web Mercator ("slippy map") math, as used by OSM / CARTO tile servers.
+ * Web Mercator ("slippy map") math, as used by OpenStreetMap and most raster tile servers.
  *
  * "World" coordinates are fractional tile units at a zoom level: x in [0, 2^z), y in [0, 2^z).
  * The integer part is the tile index and the fractional part × 256 is the pixel inside that tile.

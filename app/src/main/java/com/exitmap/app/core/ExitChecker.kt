@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.util.Log
 import com.exitmap.app.data.Prefs
 import com.exitmap.app.map.TileMapRenderer
@@ -99,7 +100,8 @@ class ExitChecker private constructor(context: Context) {
         val exitMoved = forceRender || change.locationChanged || prefs.renderedForIp != current.ip || !previewExists
         // Same exit, but the last render was missing tiles (offline, timeouts): try again, and only
         // re-apply if more tiles came through, so an offline device doesn't re-set the wallpaper every check.
-        val retryIncomplete = !exitMoved && !prefs.renderComplete
+        // With the screen off no tiles may be downloaded, so a retry could not improve anything.
+        val retryIncomplete = !exitMoved && !prefs.renderComplete && screenOn()
         val applied = if (exitMoved || retryIncomplete) renderAndApply(current, onlyIfImproved = retryIncomplete) else null
 
         // Written last: the UI listens for this key and reloads the preview when it changes.
@@ -111,7 +113,9 @@ class ExitChecker private constructor(context: Context) {
     private fun renderAndApply(exit: ExitInfo, onlyIfImproved: Boolean): Boolean? {
         val renderedAt = System.currentTimeMillis()
         val options = TileMapRenderer.Options(prefs.zoomLevel, prefs.showHudStamp)
-        val result = renderer.render(exit, options, renderedAt)
+        // Tiles download only while someone can see the screen; otherwise the render uses cached tiles and
+        // the screen-on check finishes it (see ExitMonitorService).
+        val result = renderer.render(exit, options, renderedAt, allowNetwork = screenOn())
         try {
             if (onlyIfImproved && result.tilesDrawn <= prefs.renderedTiles) return null
             try {
@@ -129,6 +133,8 @@ class ExitChecker private constructor(context: Context) {
             result.bitmap.recycle()
         }
     }
+
+    private fun screenOn(): Boolean = app.getSystemService(PowerManager::class.java)?.isInteractive ?: true
 
     private fun <T> safely(label: String, block: () -> T): T? = try {
         block()
