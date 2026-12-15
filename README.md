@@ -1,6 +1,6 @@
-# ExitMap
+# Exit Map Wallpaper
 
-A small, zero-telemetry Android app for GrapheneOS (and any Android 12+ device) that watches your **internet exit point**: the public IP and country the rest of the internet sees. Whenever it changes (a VPN connects, disconnects, or switches servers, or you roam between Wi-Fi and cellular), ExitMap:
+A small, zero-telemetry Android app for GrapheneOS (and any Android 12+ device) that watches your **internet exit point**: the public IP and country the rest of the internet sees. Whenever it changes (a VPN connects, disconnects, or switches servers, or you roam between Wi-Fi and cellular), Exit Map Wallpaper:
 
 1. looks up the new exit IP and its geolocation,
 2. renders a dark map **wallpaper** centred on that location, with a pin and an optional status stamp,
@@ -15,7 +15,7 @@ You can tell at a glance, on the lock screen, where your traffic leaves the netw
 - **Right the moment the screen turns on.** The new pin and info card go up before the map: with the screen off they're drawn over cached tiles (or the slate grid), and the missing tiles download as soon as the screen comes on, about 3 s on a 2018 mid-range phone. When the change is only discovered at screen-on, the card shows about 2 s after the check starts and the full map about 1.5 s later.
 - **Fallback checks.** The app checks immediately when monitoring starts, at least every 30 minutes while the phone is awake (for exit changes Android can't see), and when the screen turns on if the last check is more than 2 minutes old, because some VPN server switches are invisible to Android. Screen-on is detected from the display state, which arrives several hundred milliseconds before Android's screen-on broadcast. A lookup that fails mid-switch (DNS or tunnel not up yet) is retried after 5 s, 30 s, and 2 min.
 - **No pointless lookups.** Network events fire for more than exit changes: a background cellular network rotating its IPv6 address, DNS changes, a phone unlock. Before each automatic lookup the app compares the network state that can change your exit (the network in use, its interface and addresses, which networks exist) with the state at the last lookup, and skips the request if nothing moved.
-- **No false alarms from provider fallback.** ipinfo.io and ipapi.co sometimes place the same VPN IP in different countries. If the IP is unchanged and only the answering provider changed, ExitMap keeps the earlier location instead of raising an alert.
+- **No false alarms from provider fallback.** ipinfo.io and ipapi.co sometimes place the same VPN IP in different countries. If the IP is unchanged and only the answering provider changed, Exit Map Wallpaper keeps the earlier location instead of raising an alert.
 - **Map wallpaper.** Standard OpenStreetMap tiles in a 3×5 grid, darkened on the device with a colour matrix and stitched at your panel's real resolution with the exit coordinate centred exactly. The pin has a translucent halo, a white ring, and a `#00E676` core.
 - **HUD stamp (optional).** A translucent pill below the lock-screen clock: `🇬🇧 LONDON, GB • 185.x.x.x • ISP` plus the time the wallpaper was last updated.
 - **Works offline.** If tiles can't be fetched, the wallpaper falls back to a dark slate grid where they're missing. If the IP lookup fails, the status says *Lookup failed / Offline* and the last good wallpaper stays.
@@ -32,7 +32,7 @@ You can tell at a glance, on the lock screen, where your traffic leaves the netw
 | Cleartext traffic | Disabled. All requests are HTTPS. |
 | Storage | Settings, the last exit, and the rendered PNG stay in app-private storage. Map tiles are cached in the app cache dir as long as the tile server's cache headers allow (7 days if it sends none), kept up to 30 days for cheap revalidation. |
 
-**Servers ExitMap contacts**, all with `User-Agent: ExitMap-Android/1.0` and no identifiers, cookies, or API keys:
+**Servers Exit Map Wallpaper contacts**, all with `User-Agent: ExitMapWallpaper-Android/1.0` and no identifiers, cookies, or API keys:
 
 | Host | When | What it learns |
 |---|---|---|
@@ -40,7 +40,7 @@ You can tell at a glance, on the lock screen, where your traffic leaves the netw
 | `ipapi.co` | only if ipinfo.io fails or rate-limits | your exit IP |
 | `tile.openstreetmap.org` | when a new wallpaper is rendered while the screen is on and the tiles aren't cached | your exit IP plus which map tiles were requested, i.e. the area around the exit IP's geolocation |
 
-These requests go through whatever route your device is using, so with a VPN up they go through the tunnel. That is how ExitMap sees the VPN's exit.
+These requests go through whatever route your device is using, so with a VPN up they go through the tunnel. That is how Exit Map Wallpaper sees the VPN's exit.
 
 ## Permissions
 
@@ -59,10 +59,10 @@ These requests go through whatever route your device is using, so with a VPN up 
 
 ### Option A: Obtainium (automatic updates)
 
-1. Release builds must be **signed** for Android to install them. See [Release signing](#release-signing-for-obtainium) below. An unsigned APK can't be installed.
-2. In Obtainium: *Add App* → paste this repo's GitHub URL. The repo is private, so add a GitHub personal access token with `repo` read access under Obtainium *Settings → Source-specific → GitHub*.
-3. Set the APK filter regex to `app-release\.apk` so Obtainium ignores the debug build.
-4. Push a tag such as `v1.0.0`. CI builds the APKs and attaches them to a GitHub Release, and Obtainium picks it up.
+1. In [Obtainium](https://github.com/ImranR98/Obtainium): *Add App* → paste `https://github.com/ExtraBOX-Technologies/ExitMapWallpaper`.
+2. Install the latest release. Each release has one signed APK, `ExitMapWallpaper-<version>.apk`, and Obtainium offers updates as new releases appear.
+
+To publish a release, bump `versionName` (and `versionCode`) in `app/build.gradle.kts` and push a matching tag, such as `v1.0.0`. The [release workflow](.github/workflows/release.yml) refuses to publish if the tag doesn't match or the signing secrets are missing. See [Release signing](#release-signing).
 
 ### Option B: adb
 
@@ -71,13 +71,13 @@ These requests go through whatever route your device is using, so with a VPN up 
 adb install app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The debug build installs as `com.exitmap.app.debug`, alongside a release build.
+The debug build installs as `tech.extrabox.exitmapwallpaper.dev`, alongside a release build.
 
 ### First-run setup
 
-1. Open ExitMap and tap **Allow** on the notifications banner.
-2. Tap **Exempt** on the battery banner and choose *Allow*. You can also go to *Settings → Apps → ExitMap → App battery usage → **Unrestricted***. Without this, Android may delay checks in Doze or refuse to restart the monitor in the background.
-3. On GrapheneOS, check *Settings → Apps → ExitMap → Permissions → **Network*** is allowed.
+1. Open Exit Map Wallpaper and tap **Allow** on the notifications banner.
+2. Tap **Exempt** on the battery banner and choose *Allow*. You can also go to *Settings → Apps → Exit Map Wallpaper → App battery usage → **Unrestricted***. Without this, Android may delay checks in Doze or refuse to restart the monitor in the background.
+3. On GrapheneOS, check *Settings → Apps → Exit Map Wallpaper → Permissions → **Network*** is allowed.
 4. Turn on **Monitoring**, then tap **Check & Refresh Now** to render the first wallpaper.
 
 Material You derives system colours from the wallpaper, so your theme will pick up the map's dark palette.
@@ -109,7 +109,7 @@ ChangeDetector  same IP but different provider? keep previous geo
 
 ### Map tiles
 
-Tiles come from the OpenStreetMap Foundation's servers, so ExitMap follows the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/):
+Tiles come from the OpenStreetMap Foundation's servers, so Exit Map Wallpaper follows the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/):
 
 - **Downloads only while the screen is on.** The policy forbids fetching tiles nobody is looking at. If the exit changes while the screen is off, the wallpaper is redrawn from cached tiles (any age up to 30 days, since that costs the servers nothing), or slate grid where none are cached, and the screen-on check fills in the rest.
 - **At most 15 tiles per render, over 4 connections** (a browser opens up to 6), with the app's own User-Agent.
@@ -118,12 +118,12 @@ Tiles come from the OpenStreetMap Foundation's servers, so ExitMap follows the [
 
 OSM serves 256-pixel tiles only, so on a dense screen the map is scaled up about 2× and looks slightly soft. The labels stay readable, which a higher zoom level with more tiles would not.
 
-The wallpaper is re-rendered only when the exit IP or location actually changes, when you change a visual setting, or when the previous render was missing tiles. In that last case it is re-applied only if more tiles came through. Re-applying a wallpaper also re-runs the system's Material You colour extraction, so ExitMap avoids doing it needlessly.
+The wallpaper is re-rendered only when the exit IP or location actually changes, when you change a visual setting, or when the previous render was missing tiles. In that last case it is re-applied only if more tiles came through. Re-applying a wallpaper also re-runs the system's Material You colour extraction, so Exit Map Wallpaper avoids doing it needlessly.
 
 ### Source layout
 
 ```
-app/src/main/java/com/exitmap/app/
+app/src/main/java/tech/extrabox/exitmapwallpaper/
 ├── model/ExitInfo.kt          exit observation + flag emoji / country helpers
 ├── data/Prefs.kt              SharedPreferences wrapper (settings + last state)
 ├── network/IpLookupClient.kt  HttpURLConnection client, ipinfo → ipapi fallback, JSON parsers
@@ -155,29 +155,24 @@ Requirements: JDK 17 and an Android SDK with `platforms;android-36` and `build-t
 To try a build on an older phone (shipped builds need Android 12+), lower minSdk for that build only. Android 10 (API 29) has been checked on a Samsung Galaxy A6+:
 
 ```bash
-./gradlew -Pexitmap.minSdk=29 assembleDebug
+./gradlew -Pexitmapwallpaper.minSdk=29 assembleDebug
 ```
 
-### Release signing (for Obtainium)
+### Release signing
 
-CI signs the release APK when these repository secrets are set. Without them it builds `app-release-unsigned.apk`.
+Release APKs are signed in CI from three repository secrets. Generate the key once (keytool's default PKCS12 format uses one password for the store and the key):
 
 ```bash
-keytool -genkeypair -v -keystore exitmap-release.jks -alias exitmap \
+keytool -genkeypair -v -keystore exitmapwallpaper-release.jks -alias exitmapwallpaper \
   -keyalg RSA -keysize 4096 -validity 10000
-base64 -i exitmap-release.jks | pbcopy   # macOS; on Linux: base64 -w0 exitmap-release.jks
+base64 -i exitmapwallpaper-release.jks | gh secret set SIGNING_KEYSTORE_BASE64 --repo ExtraBOX-Technologies/ExitMapWallpaper
+gh secret set SIGNING_STORE_PASSWORD --repo ExtraBOX-Technologies/ExitMapWallpaper   # prompts for the value
+gh secret set SIGNING_KEY_ALIAS --repo ExtraBOX-Technologies/ExitMapWallpaper --body exitmapwallpaper
 ```
-
-| Secret | Value |
-|---|---|
-| `EXITMAP_KEYSTORE_BASE64` | base64 of the `.jks` file |
-| `EXITMAP_KEYSTORE_PASSWORD` | keystore password |
-| `EXITMAP_KEY_ALIAS` | `exitmap` (or your alias) |
-| `EXITMAP_KEY_PASSWORD` | key password |
 
 For local signed builds, create a git-ignored `keystore.properties` in the repo root with `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`.
 
-Keep the keystore safe. Android only accepts updates signed with the same key. Debug APKs built on CI use a fresh debug key on every run, so they can't update each other.
+Keep the keystore safe and backed up. Android only installs updates signed with the same key, so losing it means every user has to uninstall and reinstall. Debug APKs built on CI use a fresh debug key on every run, so they can't update each other.
 
 ## Limitations
 
@@ -189,3 +184,7 @@ Keep the keystore safe. Android only accepts updates signed with the same key. D
 ## Credits
 
 Map data and tiles © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), served by the [OpenStreetMap Foundation](https://osmfoundation.org/). The attribution is drawn on the wallpaper. IP geolocation by [ipinfo.io](https://ipinfo.io) and [ipapi.co](https://ipapi.co).
+
+## License
+
+[MIT](LICENSE). Map tiles and data are © OpenStreetMap contributors under the [ODbL](https://www.openstreetmap.org/copyright).

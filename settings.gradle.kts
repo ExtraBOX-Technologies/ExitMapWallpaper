@@ -16,5 +16,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "ExitMap"
+rootProject.name = "ExitMapWallpaper"
 include(":app")

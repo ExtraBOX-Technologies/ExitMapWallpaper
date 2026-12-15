@@ -5,33 +5,25 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
-// Optional release signing. Provide either a git-ignored keystore.properties in the repo root
-// (storeFile, storePassword, keyAlias, keyPassword) or the EXITMAP_* environment variables used by
-// CI. Without either, assembleRelease produces app-release-unsigned.apk.
+// Release signing comes from a git-ignored keystore.properties in the repo root (storeFile, storePassword,
+// keyAlias, keyPassword). The release workflow writes it from the SIGNING_* repository secrets. Without it,
+// assembleRelease produces app-release-unsigned.apk.
 val keystoreProperties = Properties().apply {
     val file = rootProject.file("keystore.properties")
     if (file.canRead()) FileInputStream(file).use { load(it) }
 }
-
-fun signingValue(propKey: String, envKey: String): String? =
-    keystoreProperties.getProperty(propKey) ?: System.getenv(envKey)?.takeIf { it.isNotBlank() }
-
-val releaseStoreFile = signingValue("storeFile", "EXITMAP_KEYSTORE_PATH")
-val releaseStorePassword = signingValue("storePassword", "EXITMAP_KEYSTORE_PASSWORD")
-val releaseKeyAlias = signingValue("keyAlias", "EXITMAP_KEY_ALIAS")
-val releaseKeyPassword = signingValue("keyPassword", "EXITMAP_KEY_PASSWORD")
-val hasReleaseSigning = listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
-    .all { it != null } && rootProject.file(releaseStoreFile!!).canRead()
+val releaseStoreFile: String? = keystoreProperties.getProperty("storeFile")
+val hasReleaseSigning = releaseStoreFile != null && rootProject.file(releaseStoreFile).canRead()
 
 android {
-    namespace = "com.exitmap.app"
+    namespace = "tech.extrabox.exitmapwallpaper"
     compileSdk = 36
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        applicationId = "com.exitmap.app"
-        // Shipped builds target Android 12+. For testing on an older phone: ./gradlew -Pexitmap.minSdk=29 assembleDebug
-        minSdk = providers.gradleProperty("exitmap.minSdk").orNull?.toInt() ?: 31
+        applicationId = "tech.extrabox.exitmapwallpaper"
+        // Shipped builds target Android 12+. For testing on an older phone: ./gradlew -Pexitmapwallpaper.minSdk=29 assembleDebug
+        minSdk = providers.gradleProperty("exitmapwallpaper.minSdk").orNull?.toInt() ?: 31
         targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"
@@ -41,9 +33,9 @@ android {
         if (hasReleaseSigning) {
             create("release") {
                 storeFile = rootProject.file(releaseStoreFile!!)
-                storePassword = releaseStorePassword
-                keyAlias = releaseKeyAlias
-                keyPassword = releaseKeyPassword
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
             }
         }
     }
@@ -58,7 +50,7 @@ android {
             }
         }
         getByName("debug") {
-            applicationIdSuffix = ".debug"
+            applicationIdSuffix = ".dev"
             versionNameSuffix = "-debug"
         }
     }

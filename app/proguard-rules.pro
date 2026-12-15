@@ -1,4 +1,4 @@
-# ExitMap uses no reflection, serialization frameworks, or JNI, so the default
+# ExitMapWallpaper uses no reflection, serialization frameworks, or JNI, so the default
 # proguard-android-optimize.txt rules are sufficient. Manifest-declared components
 # (activity, service, receiver) are kept automatically by AAPT-generated rules.
 

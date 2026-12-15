@@ -18,13 +18,13 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Apply the rendered map to home / lock screen. -->
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
-    <!-- Lets the user exempt ExitMap from Doze via the system dialog. Sideloaded app, not Play. -->
+    <!-- Lets the user exempt ExitMapWallpaper from Doze via the system dialog. Sideloaded app, not Play. -->
     <uses-permission
         android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
         tools:ignore="BatteryLife" />
 
     <application
-        android:name=".ExitMapApp"
+        android:name=".ExitMapWallpaperApp"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:enableOnBackInvokedCallback="true"
@@ -34,7 +34,7 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
-        android:theme="@style/Theme.ExitMap"
+        android:theme="@style/Theme.ExitMapWallpaper"
         android:usesCleartextTraffic="false">
 
         <activity

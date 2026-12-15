@@ -140,7 +140,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/label_exit_ip"
-                    android:textAppearance="@style/TextAppearance.ExitMap.Label" />
+                    android:textAppearance="@style/TextAppearance.ExitMapWallpaper.Label" />
 
                 <TextView
                     android:id="@+id/textIp"
@@ -199,7 +199,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/label_isp"
-                    android:textAppearance="@style/TextAppearance.ExitMap.Label" />
+                    android:textAppearance="@style/TextAppearance.ExitMapWallpaper.Label" />
 
                 <TextView
                     android:id="@+id/textIsp"
@@ -207,7 +207,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="12dp"
                     android:text="@string/value_unknown"
-                    android:textAppearance="@style/TextAppearance.ExitMap.Value"
+                    android:textAppearance="@style/TextAppearance.ExitMapWallpaper.Value"
                     android:textIsSelectable="true"
                     tools:text="AS9009 M247 Europe SRL" />
 
@@ -215,14 +215,14 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/label_last_check"
-                    android:textAppearance="@style/TextAppearance.ExitMap.Label" />
+                    android:textAppearance="@style/TextAppearance.ExitMapWallpaper.Label" />
 
                 <TextView
                     android:id="@+id/textLastCheck"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/value_never"
-                    android:textAppearance="@style/TextAppearance.ExitMap.Value"
+                    android:textAppearance="@style/TextAppearance.ExitMapWallpaper.Value"
                     tools:text="22 Nov 2026 14:32 · OK" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -310,7 +310,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="12dp"
                     android:text="@string/preview_title"
-                    android:textAppearance="@style/TextAppearance.ExitMap.Label" />
+                    android:textAppearance="@style/TextAppearance.ExitMapWallpaper.Label" />
 
                 <FrameLayout
                     android:layout_width="wrap_content"
@@ -323,7 +323,7 @@
                         android:background="@color/surface_high"
                         android:contentDescription="@string/preview_desc"
                         android:scaleType="centerCrop"
-                        app:shapeAppearanceOverlay="@style/ShapeAppearance.ExitMap.Preview" />
+                        app:shapeAppearanceOverlay="@style/ShapeAppearance.ExitMapWallpaper.Preview" />
 
                     <TextView
                         android:id="@+id/textPreviewEmpty"
@@ -353,7 +353,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="8dp"
                     android:text="@string/settings_title"
-                    android:textAppearance="@style/TextAppearance.ExitMap.Label" />
+                    android:textAppearance="@style/TextAppearance.ExitMapWallpaper.Label" />
 
                 <TextView
                     android:id="@+id/textZoom"

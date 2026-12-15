@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.ExitMap" parent="Theme.Material3.Dark.NoActionBar">
+    <style name="Theme.ExitMapWallpaper" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">@color/exit_green</item>
         <item name="colorOnPrimary">@color/on_exit_green</item>
         <item name="colorPrimaryContainer">@color/exit_green_dim</item>
@@ -24,27 +24,27 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="materialCardViewStyle">@style/Widget.ExitMap.Card</item>
+        <item name="materialCardViewStyle">@style/Widget.ExitMapWallpaper.Card</item>
     </style>
 
-    <style name="Widget.ExitMap.Card" parent="Widget.Material3.CardView.Filled">
+    <style name="Widget.ExitMapWallpaper.Card" parent="Widget.Material3.CardView.Filled">
         <item name="cardBackgroundColor">@color/surface</item>
         <item name="cardCornerRadius">20dp</item>
         <item name="contentPadding">16dp</item>
     </style>
 
-    <style name="ShapeAppearance.ExitMap.Preview" parent="">
+    <style name="ShapeAppearance.ExitMapWallpaper.Preview" parent="">
         <item name="cornerFamily">rounded</item>
         <item name="cornerSize">16dp</item>
     </style>
 
-    <style name="TextAppearance.ExitMap.Label" parent="TextAppearance.Material3.LabelMedium">
+    <style name="TextAppearance.ExitMapWallpaper.Label" parent="TextAppearance.Material3.LabelMedium">
         <item name="android:textColor">@color/text_secondary</item>
         <item name="android:textAllCaps">true</item>
         <item name="android:letterSpacing">0.08</item>
     </style>
 
-    <style name="TextAppearance.ExitMap.Value" parent="TextAppearance.Material3.BodyLarge">
+    <style name="TextAppearance.ExitMapWallpaper.Value" parent="TextAppearance.Material3.BodyLarge">
         <item name="android:textColor">@color/text_primary</item>
     </style>
 </resources>

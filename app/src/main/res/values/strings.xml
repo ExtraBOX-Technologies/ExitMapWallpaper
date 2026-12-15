@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">ExitMap</string>
+    <string name="app_name">Exit Map Wallpaper</string>
     <string name="app_tagline">Your internet exit, on your wallpaper</string>
 
     <!-- Notification channels -->
@@ -70,7 +70,7 @@
     <string name="perm_notifications_body">Exit-change alerts and the status notification need notification permission.</string>
     <string name="perm_notifications_action">Allow</string>
     <string name="perm_battery_title">Battery optimization is on</string>
-    <string name="perm_battery_body">Android may delay checks or stop the monitor. Exempt ExitMap for reliable detection.</string>
+    <string name="perm_battery_body">Android may delay checks or stop the monitor. Exempt Exit Map Wallpaper for reliable detection.</string>
     <string name="perm_battery_action">Exempt</string>
 
     <string name="privacy_footer">No analytics, no Google services. Exit lookups: ipinfo.io (fallback ipapi.co). Map tiles: OpenStreetMap (© OpenStreetMap contributors), downloaded only while the screen is on. Everything stays on this device.</string>
