@@ -27,9 +27,11 @@ class DarkTileFilterTest {
     }
 
     @Test
-    fun `dark label text becomes light`() {
+    fun `dark label text becomes a muted blue-grey, not white`() {
         val text = DarkTileFilter.apply(0x000000)
-        assertTrue("text luma ${luma(text)}", luma(text) > 180)
+        assertTrue("text should still read on near-black land, luma ${luma(text)}", luma(text) > 140)
+        assertTrue("text should stay well short of app-label white, luma ${luma(text)}", luma(text) < 195)
+        assertTrue("text should be tinted blue: ${Integer.toHexString(text)}", b(text) > g(text) && g(text) > r(text))
     }
 
     @Test

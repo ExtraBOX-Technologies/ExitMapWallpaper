@@ -16,11 +16,11 @@ You can tell at a glance, on the lock screen, where your traffic leaves the netw
 - **Fallback checks.** The app checks immediately when monitoring starts, at least every 30 minutes while the phone is awake (for exit changes Android can't see), and when the screen turns on if the last check is more than 2 minutes old, because some VPN server switches are invisible to Android. Screen-on is detected from the display state, which arrives several hundred milliseconds before Android's screen-on broadcast. A lookup that fails mid-switch (DNS or tunnel not up yet) is retried after 5 s, 30 s, and 2 min.
 - **No pointless lookups.** Network events fire for more than exit changes: a background cellular network rotating its IPv6 address, DNS changes, a phone unlock. Before each automatic lookup the app compares the network state that can change your exit (the network in use, its interface and addresses, which networks exist) with the state at the last lookup, and skips the request if nothing moved.
 - **No false alarms from provider fallback.** ipinfo.io and ipapi.co sometimes place the same VPN IP in different countries. If the IP is unchanged and only the answering provider changed, Exit Map Wallpaper keeps the earlier location instead of raising an alert.
-- **Map wallpaper.** Standard OpenStreetMap tiles in a 3×5 grid, darkened on the device with a colour matrix and stitched at your panel's real resolution with the exit coordinate centred exactly. The pin has a translucent halo, a white ring, and a `#00E676` core.
-- **HUD stamp (optional).** A translucent pill below the lock-screen clock: `🇬🇧 LONDON, GB • 185.x.x.x • ISP` plus the time the wallpaper was last updated.
+- **Map wallpaper.** Standard OpenStreetMap tiles in a 3×5 grid, darkened on the device with a colour matrix and stitched at your panel's real resolution with the exit coordinate centred exactly. A black overlay sits between the map and everything on top of it, heaviest behind the status bar and the app grid and dock, so place names stay in the background instead of competing with app labels. The pin has a translucent halo, a white ring, and a `#00E676` core.
+- **Info card (optional).** A translucent card below the lock-screen clock: `🇬🇧 LONDON, GB • 185.x.x.x • ISP` plus the time the wallpaper was last updated. With both screens selected, only the lock screen gets the card; the home screen gets the same map without it, so launcher widgets such as clocks and weather don't draw over it.
 - **Works offline.** If tiles can't be fetched, the wallpaper falls back to a dark slate grid where they're missing. If the IP lookup fails, the status says *Lookup failed / Offline* and the last good wallpaper stays.
 - **Two notification channels.** `Exit status` (silent, ongoing): `Exit: London, GB • 185.x.x.x`, with *Check now* / *Stop* actions. `Exit changes` (high importance, sound and vibration): `Exit Node Changed: London, GB`.
-- **Settings.** Zoom 4–11, alert on country change or any IP change, wallpaper target (both / lock / home), HUD on/off, start on boot.
+- **Settings.** Zoom 4–11, alert on country change or any IP change, wallpaper target (both / lock / home), info card on/off, start on boot.
 
 ## Privacy
 
@@ -131,8 +131,10 @@ app/src/main/java/tech/extrabox/exitmapwallpaper/
 ├── map/TileSource.kt          OSM tile download + HTTP-header disk cache
 ├── map/TileCachePolicy.kt     Cache-Control / Expires freshness rules (unit-tested)
 ├── map/DarkTileFilter.kt      colour matrix that turns light OSM tiles dark (unit-tested)
-├── map/TileMapRenderer.kt     Canvas compositing: tiles, pin, HUD, attribution
+├── map/MapScrim.kt            overlay between the map and the pin, card and launcher (unit-tested)
+├── map/TileMapRenderer.kt     Canvas compositing: tiles, overlay, pin, card, attribution
 ├── wallpaper/WallpaperApplier.kt
+├── wallpaper/WallpaperPlan.kt  which screens get which image, with or without the card (unit-tested)
 ├── core/ChangeDetector.kt     pure "should we alert / re-render" logic
 ├── core/CheckPolicy.kt        pure "is this check worth an IP lookup" logic + network snapshot
 ├── core/ExitChecker.kt        process-wide engine on one executor

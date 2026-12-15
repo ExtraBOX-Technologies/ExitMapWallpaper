@@ -13,6 +13,7 @@ import tech.extrabox.exitmapwallpaper.model.ExitInfo
 import tech.extrabox.exitmapwallpaper.network.IpLookupClient
 import tech.extrabox.exitmapwallpaper.network.LookupResult
 import tech.extrabox.exitmapwallpaper.wallpaper.WallpaperApplier
+import tech.extrabox.exitmapwallpaper.wallpaper.WallpaperPlan
 import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
@@ -165,29 +166,45 @@ class ExitChecker private constructor(context: Context) {
     }
 
     /**
-     * Renders, encodes once, and applies. [allowNetwork] false draws only cached tiles: the OSM tile policy
-     * forbids downloading tiles nobody is looking at. Returns whether the wallpaper was applied, or null if
-     * [onlyIfImproved] and no more tiles came through than last time.
+     * Renders once and applies each image of the [WallpaperPlan]: with both screens selected, the lock
+     * screen (with the card) first, then the home screen (the same render with the card taken off).
+     * [allowNetwork] false draws only cached tiles: the OSM tile policy forbids downloading tiles nobody is
+     * looking at. Returns whether every image was applied, or null if [onlyIfImproved] and no more tiles
+     * came through than last time.
      */
     private fun renderAndApply(exit: ExitInfo, renderedAt: Long, allowNetwork: Boolean, onlyIfImproved: Boolean): Boolean? {
         val start = SystemClock.elapsedRealtime()
-        val result = renderer.render(exit, options(), renderedAt, allowNetwork)
-        val rendered = SystemClock.elapsedRealtime()
-        val png = try {
+        val result = renderer.render(exit, options(), allowNetwork)
+        val timings = StringBuilder("render ${SystemClock.elapsedRealtime() - start} ms")
+        var applied = true
+        var preview: ByteArray? = null
+        try {
             if (onlyIfImproved && result.tilesDrawn <= prefs.renderedTiles) return null
-            renderer.encode(result.bitmap)
+            var card: TileMapRenderer.CardPatch? = null
+            try {
+                for (image in WallpaperPlan.images(prefs.wallpaperTarget, prefs.showHudStamp)) {
+                    val t0 = SystemClock.elapsedRealtime()
+                    if (image.withCard && card == null) card = renderer.addCard(result.bitmap, exit, renderedAt)
+                    if (!image.withCard && card != null) {
+                        renderer.removeCard(result.bitmap, card)
+                        card = null
+                    }
+                    val png = renderer.encode(result.bitmap)
+                    val t1 = SystemClock.elapsedRealtime()
+                    applied = applier.apply(png, image.screens) && applied
+                    timings.append(", ${image.screens}: encode ${t1 - t0} ms, apply ${SystemClock.elapsedRealtime() - t1} ms")
+                    // The in-app preview shows the first image: the one with the card, when there is one.
+                    if (preview == null) preview = png
+                }
+            } finally {
+                card?.let(renderer::discard)
+            }
         } finally {
             result.bitmap.recycle()
         }
-        val encoded = SystemClock.elapsedRealtime()
-        val applied = applier.apply(png, prefs.wallpaperTarget)
-        Log.d(
-            TAG,
-            "wallpaper ${result.tilesDrawn}/${result.tilesPlanned} tiles: render ${rendered - start} ms, " +
-                "encode ${encoded - rendered} ms, apply ${SystemClock.elapsedRealtime() - encoded} ms",
-        )
+        Log.d(TAG, "wallpaper ${result.tilesDrawn}/${result.tilesPlanned} tiles: $timings")
         try {
-            renderer.savePreview(png)
+            preview?.let(renderer::savePreview)
         } catch (e: IOException) {
             Log.w(TAG, "preview save failed", e)
         }
@@ -199,7 +216,7 @@ class ExitChecker private constructor(context: Context) {
         return applied
     }
 
-    private fun options() = TileMapRenderer.Options(prefs.zoomLevel, prefs.showHudStamp)
+    private fun options() = TileMapRenderer.Options(prefs.zoomLevel)
 
     private fun screenOn(): Boolean = app.getSystemService(PowerManager::class.java)?.isInteractive ?: true
 

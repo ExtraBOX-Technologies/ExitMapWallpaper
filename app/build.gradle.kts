@@ -25,8 +25,8 @@ android {
         // Shipped builds target Android 12+. For testing on an older phone: ./gradlew -Pexitmapwallpaper.minSdk=29 assembleDebug
         minSdk = providers.gradleProperty("exitmapwallpaper.minSdk").orNull?.toInt() ?: 31
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
     }
 
     signingConfigs {

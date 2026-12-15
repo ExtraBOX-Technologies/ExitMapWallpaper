@@ -4,8 +4,9 @@ package tech.extrabox.exitmapwallpaper.map
  * Turns standard (light) OpenStreetMap tiles into a dark map on the device.
  *
  * Pipeline: invert → rotate hue 180° (puts water back to blue and parks green/pink near their
- * original hues) → mostly desaturate → dim with a slight cool tint. Land ends up near-black, water
- * slate-blue, roads faint light lines, and dark label text becomes light text.
+ * original hues) → mostly desaturate → dim with a cool tint. Land ends up near-black, water slate-blue,
+ * roads faint lines, and dark label text becomes a muted blue-grey: readable, but clearly map rather than
+ * the white text of app labels. [MapScrim] then dims all of it further under the launcher's icons.
  *
  * Matrices are 4×5 row-major in [android.graphics.ColorMatrix]'s convention (offsets in 0..255), kept
  * as plain FloatArrays so the maths is unit-testable on the JVM.
@@ -13,7 +14,7 @@ package tech.extrabox.exitmapwallpaper.map
 object DarkTileFilter {
 
     val MATRIX: FloatArray = concat(
-        scaleOffset(red = 0.80f, green = 0.88f, blue = 1.0f, offset = 4f),
+        scaleOffset(red = 0.60f, green = 0.68f, blue = 0.80f, offset = 4f),
         concat(saturation(0.20f), concat(hueRotate180(), invert())),
     )
 

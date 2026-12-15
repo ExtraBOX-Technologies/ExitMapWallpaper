@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.RectF
@@ -26,20 +27,24 @@ import java.util.Locale
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import android.text.format.DateFormat as AndroidDateFormat
 
 /**
- * Renders the wallpaper: a 3×5 grid of OpenStreetMap tiles, darkened with [DarkTileFilter], centred on the
- * exit coordinate, plus a pin, an optional HUD pill with the exit details, and the required map attribution.
+ * Renders the wallpaper: a 3×5 grid of OpenStreetMap tiles, darkened with [DarkTileFilter] and [MapScrim],
+ * centred on the exit coordinate, plus a pin and the required map attribution. [addCard] puts the info card
+ * with the exit details on top, and [removeCard] takes it off again, so one render serves a lock screen
+ * with the card and a home screen without it.
  */
 class TileMapRenderer(
     private val context: Context,
     private val tileSource: TileSource = TileSource(context),
 ) {
 
-    data class Options(val zoom: Int, val showHud: Boolean)
+    data class Options(val zoom: Int)
 
     data class CanvasSpec(val width: Int, val height: Int, val density: Float)
 
@@ -48,14 +53,17 @@ class TileMapRenderer(
         val complete: Boolean get() = tilesDrawn >= tilesPlanned
     }
 
+    /** The pixels the info card covered, kept so [removeCard] can put them back. */
+    class CardPatch internal constructor(internal val pixels: Bitmap, internal val left: Int, internal val top: Int)
+
     /**
+     * Draws the map, overlay, pin and attribution; no info card (see [addCard]).
      * [allowNetwork] false draws only tiles already in the cache: the OSM tile policy forbids downloading
      * tiles nobody is looking at, so callers pass false while the screen is off.
      */
     fun render(
         info: ExitInfo,
         options: Options,
-        renderedAt: Long,
         allowNetwork: Boolean,
         spec: CanvasSpec = screenSpec(context),
     ): RenderResult {
@@ -67,12 +75,37 @@ class TileMapRenderer(
         drawSlateGrid(canvas, plan)
         val tilesDrawn = drawTiles(canvas, plan, allowNetwork)
         if (tilesDrawn == 0) Log.i(TAG, "no tiles available, using slate grid background")
+        drawScrim(canvas, spec)
         drawVignette(canvas, spec)
         drawMarker(canvas, plan.focusX.toFloat(), plan.focusY.toFloat(), d)
-        if (options.showHud) drawHud(canvas, info, renderedAt, spec)
         drawAttribution(canvas, spec)
         return RenderResult(bitmap, tilesDrawn, plan.tiles.size)
     }
+
+    /**
+     * Draws the info card onto a finished [render]. Returns what was under it; pass that to [removeCard] to
+     * take the card off, or recycle it with [discard].
+     */
+    fun addCard(bitmap: Bitmap, info: ExitInfo, renderedAt: Long, spec: CanvasSpec = screenSpec(context)): CardPatch {
+        val card = layoutCard(info, renderedAt, spec)
+        // Room for the border stroke and anti-aliasing just outside the card's rectangle.
+        val margin = ceil(2f * spec.density).toInt() + 1
+        val left = (floor(card.rect.left).toInt() - margin).coerceAtLeast(0)
+        val top = (floor(card.rect.top).toInt() - margin).coerceAtLeast(0)
+        val right = (ceil(card.rect.right).toInt() + margin).coerceAtMost(bitmap.width)
+        val bottom = (ceil(card.rect.bottom).toInt() + margin).coerceAtMost(bitmap.height)
+        val saved = Bitmap.createBitmap(bitmap, left, top, right - left, bottom - top)
+        drawCard(Canvas(bitmap), card, spec)
+        return CardPatch(saved, left, top)
+    }
+
+    /** Puts back what [addCard] covered, leaving the render as it was before the card. */
+    fun removeCard(bitmap: Bitmap, patch: CardPatch) {
+        Canvas(bitmap).drawBitmap(patch.pixels, patch.left.toFloat(), patch.top.toFloat(), null)
+        discard(patch)
+    }
+
+    fun discard(patch: CardPatch) = patch.pixels.recycle()
 
     /**
      * Downloads whatever tiles a render of [info] would be missing into the cache, without drawing.
@@ -164,6 +197,18 @@ class TileMapRenderer(
         return drawn
     }
 
+    /** The [MapScrim] overlay: under the pin and card, over the map and slate fallback grid. */
+    private fun drawScrim(canvas: Canvas, spec: CanvasSpec) {
+        val paint = Paint().apply {
+            shader = LinearGradient(
+                0f, 0f, 0f, spec.height.toFloat(),
+                MapScrim.colors(), MapScrim.STOPS,
+                Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawRect(0f, 0f, spec.width.toFloat(), spec.height.toFloat(), paint)
+    }
+
     private fun drawVignette(canvas: Canvas, spec: CanvasSpec) {
         val cx = spec.width / 2f
         val cy = spec.height / 2f
@@ -197,7 +242,18 @@ class TileMapRenderer(
         canvas.drawCircle(x, y, 7.5f * d, fill)
     }
 
-    private fun drawHud(canvas: Canvas, info: ExitInfo, renderedAt: Long, spec: CanvasSpec) {
+    /** The info card's text, paints and position, measured but not yet drawn. */
+    private class CardLayout(
+        val lines: List<Pair<String, TextPaint>>,
+        val widths: List<Float>,
+        val metrics: List<Paint.FontMetrics>,
+        val rect: RectF,
+        val radius: Float,
+        val padV: Float,
+        val gap: Float,
+    )
+
+    private fun layoutCard(info: ExitInfo, renderedAt: Long, spec: CanvasSpec): CardLayout {
         val d = spec.density
         val primary = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
@@ -254,21 +310,25 @@ class TileMapRenderer(
         val cy = spec.height * HUD_VERTICAL_FRACTION
         val rect = RectF(cx - pillW / 2, cy - pillH / 2, cx + pillW / 2, cy + pillH / 2)
         val radius = min(pillH / 2, 22f * d)
+        return CardLayout(lines, widths, metrics, rect, radius, padV, gap)
+    }
 
-        canvas.drawRoundRect(rect, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = HUD_BG })
+    private fun drawCard(canvas: Canvas, card: CardLayout, spec: CanvasSpec) {
+        val rect = card.rect
+        canvas.drawRoundRect(rect, card.radius, card.radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = HUD_BG })
         canvas.drawRoundRect(
-            rect, radius, radius,
+            rect, card.radius, card.radius,
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                strokeWidth = 1f * d
+                strokeWidth = 1f * spec.density
                 color = withAlpha(MARKER_GREEN, 0x59)
             },
         )
-        var top = rect.top + padV
-        lines.forEachIndexed { i, (text, paint) ->
-            val fm = metrics[i]
-            canvas.drawText(text, cx - widths[i] / 2, top - fm.ascent, paint)
-            top += fm.descent - fm.ascent + gap
+        var top = rect.top + card.padV
+        card.lines.forEachIndexed { i, (text, paint) ->
+            val fm = card.metrics[i]
+            canvas.drawText(text, rect.centerX() - card.widths[i] / 2, top - fm.ascent, paint)
+            top += fm.descent - fm.ascent + card.gap
         }
     }
 

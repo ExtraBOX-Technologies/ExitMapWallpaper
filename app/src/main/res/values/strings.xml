@@ -61,8 +61,8 @@
     <string name="target_both">Both</string>
     <string name="target_lock">Lock only</string>
     <string name="target_home">Home only</string>
-    <string name="hud_label">HUD text stamp</string>
-    <string name="hud_desc">Flag, city, IP, ISP and update time on the wallpaper</string>
+    <string name="hud_label">Info card</string>
+    <string name="hud_desc">Flag, city, IP, ISP and update time. With Both, only the lock screen shows it, clear of home-screen widgets</string>
     <string name="boot_label">Start on boot</string>
     <string name="boot_desc">Resume monitoring after the device restarts</string>
 
