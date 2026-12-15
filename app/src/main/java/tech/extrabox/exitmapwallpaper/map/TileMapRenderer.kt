@@ -227,7 +227,7 @@ class TileMapRenderer(
     private fun drawMarker(canvas: Canvas, x: Float, y: Float, d: Float) {
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         fill.color = withAlpha(MARKER_GREEN, 0x26)
-        canvas.drawCircle(x, y, 40f * d, fill)
+        canvas.drawCircle(x, y, CardPlacement.PIN_HALO_DP * d, fill)
         fill.color = withAlpha(MARKER_GREEN, 0x4D)
         canvas.drawCircle(x, y, 22f * d, fill)
         fill.color = 0xCC000000.toInt()
@@ -307,8 +307,9 @@ class TileMapRenderer(
         val pillH = padV * 2 + textHeight
 
         val cx = spec.width / 2f
-        val cy = spec.height * HUD_VERTICAL_FRACTION
-        val rect = RectF(cx - pillW / 2, cy - pillH / 2, cx + pillW / 2, cy + pillH / 2)
+        // TileGridPlanner centres the pin on the screen.
+        val top = CardPlacement.top(pinY = spec.height / 2f, density = d)
+        val rect = RectF(cx - pillW / 2, top, cx + pillW / 2, top + pillH)
         val radius = min(pillH / 2, 22f * d)
         return CardLayout(lines, widths, metrics, rect, radius, padV, gap)
     }
@@ -359,8 +360,6 @@ class TileMapRenderer(
         private const val TAG = "TileMapRenderer"
         const val OUTPUT_FILE_NAME = "current_exit_map.png"
 
-        /** Below the lock-screen clock, above the centred pin. */
-        private const val HUD_VERTICAL_FRACTION = 0.32f
         // Fewer than a browser opens to show the same map (6 per host); the OSM servers are a donated resource.
         private const val TILE_THREADS = 4
         private const val TILE_BUDGET_SECONDS = 45L
