@@ -36,18 +36,24 @@ class Notifier(context: Context) {
             setSound(null, null)
             enableVibration(false)
         }
+        val oldAlert = manager.getNotificationChannel(CHANNEL_ALERT_WITH_DOT)
         val alert = NotificationChannel(
             CHANNEL_ALERT,
             app.getString(R.string.channel_alert_name),
-            NotificationManager.IMPORTANCE_HIGH,
+            // Alerts the user turned off or down on the old channel stay that way.
+            oldAlert?.importance ?: NotificationManager.IMPORTANCE_HIGH,
         ).apply {
             description = app.getString(R.string.channel_alert_desc)
+            // An alert stays in the shade until it's swiped away, so a launcher dot would rarely go out.
+            setShowBadge(false)
             enableVibration(true)
             vibrationPattern = longArrayOf(0, 250, 150, 250)
             enableLights(true)
             lightColor = 0xFF00E676.toInt()
         }
         manager.createNotificationChannels(listOf(status, alert))
+        // Also removes any alert still showing on it, and with it the dot.
+        if (oldAlert != null) manager.deleteNotificationChannel(CHANNEL_ALERT_WITH_DOT)
     }
 
     /** POST_NOTIFICATIONS only exists from Android 13; on 12 the app-level toggle is all that matters. */
@@ -155,7 +161,13 @@ class Notifier(context: Context) {
 
     companion object {
         const val CHANNEL_STATUS = "exit_status"
-        const val CHANNEL_ALERT = "exit_alert"
+        const val CHANNEL_ALERT = "exit_change"
+
+        /**
+         * The alert channel up to 1.0.2, which showed a launcher dot. Android fixes a channel's dot setting
+         * when the channel is created, so turning it off took a new channel.
+         */
+        private const val CHANNEL_ALERT_WITH_DOT = "exit_alert"
         const val STATUS_NOTIFICATION_ID = 1
         const val ALERT_NOTIFICATION_ID = 2
     }
